@@ -25,3 +25,22 @@ array under `complaints_workflow.raw_events` and the complete standalone RA even
 `raw_events`. The runner keeps a copy in `outputs/runs/<run_id>/traces/TC_001__rep1.json`.
 If the workflow responds and the Resolution Agent call fails, the trace retains the workflow
 response and records the failure. Use `OFFLINE=1` to replay a saved trace.
+
+## Edit and replay a standalone request
+
+Each live sanity run that extracts a complete handoff saves a ready-to-run test case in
+`agents/resolution_agent/Resolution Agent Case Input/`. The case's `input.resolution_input`
+contains the full JSON object sent to the standalone agent. It is also available as
+`resolution_input` in the saved trace. The case folder is git-ignored because the files can
+contain complaint data.
+
+Copy a generated case in that folder, give the copy a unique `test_case_id`, and edit values under
+`input.resolution_input`. Keep `input.complaint_reference` as the case label. Run just the edited
+case with:
+
+```sh
+make run AGENT=resolution_agent SUITE=standalone CASE=<test_case_id> JUDGES=0
+```
+
+The standalone suite sends the edited object directly to the Resolution Agent. It skips
+Complaints Workflow. Use the actual case ID in place of `<test_case_id>`.

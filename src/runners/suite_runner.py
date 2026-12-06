@@ -123,6 +123,8 @@ def get_trace(ctx: SuiteContext, case: dict[str, Any], rep: int) -> dict[str, An
         call = ctx.client.call_agent if ctx.client else call_agent
         trace = call(ctx.agent.connection, _message(ctx.agent, case))
         _save_trace(trace, latest, rep_file)
+        if ctx.client and hasattr(ctx.client, "save_case_input"):
+            ctx.client.save_case_input(trace, ctx.run.run_id, rep_file.stem)
         return trace
     except Exception as exc:  # noqa: BLE001 — an unreachable agent is an ERROR, not a skip
         if case.get("expected", {}).get("expected_error") and not ctx.offline:

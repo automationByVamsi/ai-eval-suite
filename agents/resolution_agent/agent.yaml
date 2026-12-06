@@ -17,8 +17,15 @@ connection:
     message_key: ${COMPLAINTS_WORKFLOW_MESSAGE_KEY:-new_message}
 
 input_field: complaint_reference
+message:
+  format: json
+  fields: {complaint_reference: complaint_reference, resolution_input: resolution_input}
 
 suites:
   sanity:
+    metrics: []
+    checks: none
+  standalone:
+    testdata: Resolution Agent Case Input
     metrics: []
     checks: none
