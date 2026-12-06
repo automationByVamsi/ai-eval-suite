@@ -1,0 +1,24 @@
+connection:
+  base_url: ${RESOLUTION_AGENT_BASE_URL}
+  base_path: ${RESOLUTION_AGENT_BASE_PATH}
+  app_name: ${RESOLUTION_AGENT_APP_NAME:-resolution}
+  user_id: ${RESOLUTION_AGENT_USER_ID:-eval_user}
+  session_id: ${RESOLUTION_AGENT_SESSION_ID}
+  timeout_s: 180
+  retries: 0
+  message_key: newMessage
+  complaints_workflow:
+    base_url: ${COMPLAINTS_WORKFLOW_BASE_URL}
+    base_path: ${COMPLAINTS_WORKFLOW_BASE_PATH}
+    app_name: ${COMPLAINTS_WORKFLOW_APP_NAME:-complaints_workflow_experimental}
+    user_id: ${COMPLAINTS_WORKFLOW_USER_ID:-eval_user}
+    timeout_s: 300
+    retries: 0
+    message_key: ${COMPLAINTS_WORKFLOW_MESSAGE_KEY:-new_message}
+
+input_field: complaint_reference
+
+suites:
+  sanity:
+    metrics: []
+    checks: none

@@ -1,0 +1,2 @@
+fields:
+  resolution_result: state.resolution_agent_result

@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_001",
+  "description": "Run the Complaints Workflow and the standalone Resolution Agent",
+  "input": {
+    "complaint_reference": "REPLACE_WITH_TEST_COMPLAINT_REFERENCE"
+  }
+}

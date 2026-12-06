@@ -16,3 +16,4 @@ _worktrees/
 # for --offline runs and the framework tests. Commit a new trace when you want it as a fixture.
 outputs/*
 !outputs/traces/
+/outputs/traces/resolution_agent/

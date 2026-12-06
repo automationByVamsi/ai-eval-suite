@@ -16,7 +16,7 @@ from src.utils.adk_trace import final_text
 
 
 def call_agent(connection: dict[str, Any], message: str) -> dict[str, Any]:
-    """Create a session, send one message, and return {agentOutput, sessionId, latency_ms, raw_events}.
+    """Use a configured session or create one, send a message, and return its trace.
     Retries 5xx and network errors; raises AgentCallError at once on a 4xx."""
     base = str(connection["base_url"]).rstrip("/") + str(connection.get("base_path") or "")
     app = connection["app_name"]
@@ -33,14 +33,18 @@ def call_agent(connection: dict[str, Any], message: str) -> dict[str, Any]:
         start = time.perf_counter()
         try:
             with httpx.Client(**client_args) as http:
-                session = http.post(f"{base}/apps/{app}/users/{user}/sessions", json={})
-                session.raise_for_status()
-                session_id = session.json()["id"]
+                session_id = connection.get("session_id")
+                if not session_id:
+                    session = http.post(f"{base}/apps/{app}/users/{user}/sessions", json={})
+                    session.raise_for_status()
+                    session_id = session.json()["id"]
                 run = http.post(f"{base}/run", json={
                     "app_name": app,
                     "user_id": user,
                     "session_id": session_id,
-                    "new_message": {"role": "user", "parts": [{"text": message}]},
+                    connection.get("message_key", "new_message"): {
+                        "role": "user", "parts": [{"text": message}],
+                    },
                 })
                 run.raise_for_status()
                 events = run.json()
