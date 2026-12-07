@@ -4,4 +4,4 @@
 def parse(trace, case):
     if error := trace.get("pipeline_error"):
         raise ValueError(error)
-    return {}
+    return {"pam_scenarios": case.get("expected", {}).get("pam_scenarios")}

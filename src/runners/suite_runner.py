@@ -1,5 +1,5 @@
 """
-Run a suite: for every case and rep, get the trace (ACT), then run checks and LLM judges (ASSERT).
+Run a suite: for every case and rep, get the trace (ACT), then run checks and metrics (ASSERT).
 A case that can't run raises CaseCouldNotRun and is recorded as an ERROR, never a pass/fail or a crash.
 """
 
@@ -39,7 +39,6 @@ class SuiteContext:
     suite: Suite
     run: Run
     offline: bool                    # replay saved traces instead of calling the agent
-    judges: bool                     # False: deterministic checks only (no CORTEX calls)
     client: ModuleType | None        # agents/<agent>/client.py, for agents that aren't Google ADK
     parser: ModuleType | None        # agents/<agent>/parser.py, optional Python on top of the YAML
 
@@ -50,7 +49,7 @@ def run_suite(agent_name: str, suite_name: str, *, offline: bool = False, reps: 
               build: str = "", judges: bool = True, case_ids: list[str] | None = None,
               metrics: list[str] | None = None) -> Run:
     """Run every case of one suite `reps` times, save and return the Run.
-    `case_ids` / `metrics` narrow the cases / judges; judges=False runs checks only."""
+    `case_ids` / `metrics` narrow the cases / metrics; judges=False disables LLM evaluation."""
     agent = load_agent(agent_name)
     suite = agent.suite(suite_name)
     if metrics:
@@ -58,15 +57,20 @@ def run_suite(agent_name: str, suite_name: str, *, offline: bool = False, reps: 
         if unknown:
             raise ConfigError(f"METRICS: {unknown} are not in agent.yaml metrics:. Known: {sorted(agent.metrics)}")
         suite = dataclasses.replace(suite, metrics=list(metrics))
+    llm_metrics = [
+        name for name in suite.metrics if not definition(name, agent.metrics[name]).get("deterministic")
+    ]
+    if not judges:
+        suite = dataclasses.replace(suite, metrics=[name for name in suite.metrics if name not in llm_metrics])
     cases = load_cases(agent, suite)
     if case_ids:
         cases = [c for c in cases if c["test_case_id"] in case_ids]
 
     run = Run(agent=agent.name, suite=suite.name, build=build, reps=reps, offline=offline,
-              judge_temperature=judge_temperature() if judges and suite.metrics else None,
-              metrics=list(suite.metrics) if judges else [], checks=suite.checks,
+              judge_temperature=judge_temperature() if judges and llm_metrics else None,
+              metrics=list(suite.metrics), checks=suite.checks,
               targets=dict(suite.targets), consistency=dict(agent.consistency))
-    ctx = SuiteContext(agent=agent, suite=suite, run=run, offline=offline, judges=judges,
+    ctx = SuiteContext(agent=agent, suite=suite, run=run, offline=offline,
                        parser=_load_agent_module(agent, "parser.py"),
                        client=_load_agent_module(agent, "client.py"))
 
@@ -105,7 +109,7 @@ def run_case(ctx: SuiteContext, case: dict[str, Any], rep: int) -> CaseResult:
 
     # ASSERT
     result.results += run_deterministic_checks(ctx, case, fields, lookup_errors)
-    result.results += run_llm_judges(ctx, fields)
+    result.results += run_metrics(ctx, fields)
     return result
 
 
@@ -183,10 +187,8 @@ def run_deterministic_checks(ctx: SuiteContext, case: dict[str, Any], fields: di
     return results
 
 
-def run_llm_judges(ctx: SuiteContext, fields: dict[str, Any]) -> list[Result]:
-    """Run the suite's LLM judges (none with JUDGES=0); a judge that can't run is an ERROR."""
-    if not ctx.judges:
-        return []
+def run_metrics(ctx: SuiteContext, fields: dict[str, Any]) -> list[Result]:
+    """Run the metrics selected for this run."""
     return [run_judge(name, ctx.agent.metrics[name], fields) for name in ctx.suite.metrics]
 
 
@@ -211,7 +213,7 @@ def _standard_checks(fields: dict[str, Any], case: dict[str, Any], selected: lis
 def _judge_fields(ctx: SuiteContext) -> dict[str, set[str]]:
     """Return {field: judges that read it}, honouring agent.yaml field re-mappings."""
     readers: dict[str, set[str]] = {}
-    for name in ctx.suite.metrics if ctx.judges else []:
+    for name in ctx.suite.metrics:
         metric = definition(name, ctx.agent.metrics[name])
         for need in metric["needs"]:
             readers.setdefault(metric.get(need, need), set()).add(name)

@@ -205,6 +205,8 @@ def judge_html(result: Result) -> str:
                 f'{bar(result.score, kind, result.threshold)}{reason}</div>')
     kind = "warn" if result.status == ERROR else "muted"
     word = "could not score" if result.status == ERROR else "not run"
+    if result.status == ERROR and result.score is not None:
+        word = f"incomplete · {result.score:.2f}"
     return (f'<div class="judge {kind}"><div class="row-top"><span class="row-name">{name}</span>{engine}'
             f'<span class="score {kind}">{word}</span></div>{reason}</div>')
 

@@ -44,3 +44,29 @@ make run AGENT=resolution_agent SUITE=standalone CASE=<test_case_id> JUDGES=0
 
 The standalone suite sends the edited object directly to the Resolution Agent. It skips
 Complaints Workflow. Use the actual case ID in place of `<test_case_id>`.
+
+## M01 — PAM Decision Logic Correctness
+
+Run the metric against a saved sanity trace for the same test case ID.
+
+```sh
+make run AGENT=resolution_agent SUITE=pam CASE=TC_001 OFFLINE=1 JUDGES=0
+make dashboard
+```
+
+The metric uses the standalone trace's `state.procedure_application_model`. The
+`pam` suite reads the answer key in `testdata/pam/` and reuses the saved `sanity` traces.
+The bundled TC_001 scenario is illustrative and reports incomplete until an independent
+reviewer approves the Athena rule, fills in its document ID and section, and verifies
+the predicate assignments and expected outcome. Set `validation_status` to `approved` in the JSON case after review.
+
+Enter each rule under `expected.pam_scenarios` with a unique `id`, a boolean `critical`,
+and `predicates` keyed by the corresponding PAM slot. An optional `predicate_mappings`
+object can map a PAM slot ID to a reviewed scenario predicate key. Supported operators are
+`equals`, `not_equals`, `in`, and `not_in`. Conditions in a path are evaluated together.
+Unknown values or operators on potentially applicable paths make the scenario non-evaluable.
+
+The score is the proportion of evaluable scenarios with the expected outcome. Pass
+requires a score of at least 95%, full scenario coverage, and zero critical failures.
+The Streamlit case view shows the metric verdict and a scenario table with matched paths
+and reasons. M01 runs locally and requires no judge model or credentials.

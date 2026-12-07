@@ -20,15 +20,16 @@ class Result:
     """The outcome of one check or one judge for one case."""
 
     name: str
-    kind: str                    # "check" (deterministic) or "judge" (LLM)
+    kind: str                    # "check" or scored "judge"
     status: str
     reason: str = ""
     score: float | None = None   # judges only
     threshold: float | None = None
-    engine: str = ""             # judges only: "pegasus" or "deepeval"
+    engine: str = ""             # "pegasus", "deepeval", or "deterministic"
     group: str = ""              # checks only: its group in checks.yaml
     diagnostic: bool = False     # checks only: a FAIL is shown but does not fail the case
     banner: bool = False         # checks only: a FAIL is also shown as a banner at the top of the case
+    details: dict = field(default_factory=dict)
 
 
 def check(name: str, passed: bool, reason_if_failed: str = "", group: str = "") -> Result:

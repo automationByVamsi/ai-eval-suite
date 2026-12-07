@@ -73,7 +73,7 @@ def show_header(run: Run, stats: dict) -> None:
     html(f'<div class="hero"><div><div class="hero-title">{ui.esc(run.agent.replace("_", " ").title())}</div>'
          f'<div class="hero-sub">{sub}</div></div>'
          f'<div class="verdict"><span class="verdict-word {kind}">{ui.esc(word)}</span>'
-         f'<div class="verdict-note">LLM judges: {ui.esc(judges_line)} · checks: {ui.esc(checks_line)}</div>'
+         f'<div class="verdict-note">Evaluation metrics: {ui.esc(judges_line)} · checks: {ui.esc(checks_line)}</div>'
          f'</div></div>')
 
 
@@ -89,7 +89,7 @@ def show_overview(run: Run, stats: dict, summary: list[dict], consistency_rows: 
 
     left, right = st.columns(2, gap="large")
     with left.container(border=True):
-        html('<div class="card-label">LLM judges<span class="count">pass rate across cases</span></div>')
+        html('<div class="card-label">Evaluation metrics<span class="count">pass rate across cases</span></div>')
         html(ui.scoreboard_html(summary, "judge"))
     with right.container(border=True):
         html('<div class="card-label">Deterministic checks<span class="count">pass rate across cases'
@@ -122,7 +122,7 @@ def show_kpis(stats: dict) -> None:
     html('<div class="kpis">' + "".join([
         ui.kpi("Cases passing", ui.pct(case_rate), f"{stats['passed']} of {stats['cases']} test cases",
                ui.tone(case_rate)),
-        ui.kpi("LLM judges", ui.pct(stats["judge_rate"]), f"{stats['judges'][PASS]}/{judged} verdicts passed{mean}",
+        ui.kpi("Evaluation metrics", ui.pct(stats["judge_rate"]), f"{stats['judges'][PASS]}/{judged} verdicts passed{mean}",
                ui.tone(stats["judge_rate"])),
         ui.kpi("Deterministic checks", ui.pct(stats["check_rate"]),
                f"{stats['checks'][PASS]}/{checked} passed · {stats['checks'][SKIP]} skipped",
@@ -183,7 +183,7 @@ def show_needs_attention(run: Run) -> None:
 def show_heatmap(run: Run) -> None:
     """Draw a status heatmap: one row per case, one column per judge / check."""
     cells = [{"case": c.case_id + (f" r{c.rep + 1}" if run.reps > 1 else ""), "result": ui.label(r.name),
-              "kind": "LLM judge" if r.kind == "judge" else "check", "status": r.status,
+              "kind": "metric" if r.kind == "judge" else "check", "status": r.status,
               "detail": r.reason or ("passed" if r.status == PASS else "")}
              for c in run.cases for r in c.results if not ui.is_setup(r)]
     for c in run.cases:                        # first column: could the case be evaluated at all?
@@ -194,11 +194,11 @@ def show_heatmap(run: Run) -> None:
     if not cells:
         return
     st.markdown('<div class="section-title">Every case × every result</div>'
-                '<div class="section-note">Columns: could it be evaluated, then LLM judges, then checks. '
+                '<div class="section-note">Columns: could it be evaluated, then Evaluation metrics, then checks. '
                 'Hover a cell for why.'
                 '</div>', unsafe_allow_html=True)
     frame = pd.DataFrame(cells)
-    rank = {"setup": 0, "LLM judge": 1, "check": 2}
+    rank = {"setup": 0, "metric": 1, "check": 2}
     order = list(dict.fromkeys(frame.sort_values("kind", key=lambda k: k.map(rank), kind="stable")["result"]))
     chart = alt.Chart(frame).mark_rect(cornerRadius=3, stroke="white", strokeWidth=1.5).encode(
         x=alt.X("result:N", sort=order, title=None,

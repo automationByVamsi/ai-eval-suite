@@ -1,0 +1,21 @@
+{
+  "test_case_id": "TC_001",
+  "description": "M01 — PAM Decision Logic Correctness",
+  "input": {
+    "complaint_reference": "REPLACE_WITH_TEST_COMPLAINT_REFERENCE"
+  },
+  "expected": {
+    "pam_scenarios": [
+      {
+        "id": "S01",
+        "description": "Illustrative third-party complaint scenario pending Athena validation",
+        "athena_doc_id": null,
+        "athena_section": null,
+        "validation_status": "pending",
+        "critical": true,
+        "predicates": {"third_party_complaint": true},
+        "expected_outcome": "drop_to_bau"
+      }
+    ]
+  }
+}

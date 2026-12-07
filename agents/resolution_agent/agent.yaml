@@ -21,7 +21,17 @@ message:
   format: json
   fields: {complaint_reference: complaint_reference, resolution_input: resolution_input}
 
+metrics:
+  pam_decision_logic_correctness:
+    threshold: 0.95
+    answer: procedure_application_model
+    expected_answer: pam_scenarios
+
 suites:
+  pam:
+    metrics: [pam_decision_logic_correctness]
+    checks: none
+    traces: sanity
   sanity:
     metrics: []
     checks: none

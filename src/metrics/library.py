@@ -17,7 +17,7 @@ from src.core.exceptions import ConfigError
 STANDARD_FIELDS = ("question", "answer", "contexts", "expected_answer")
 
 # Keys allowed in metric_library.yaml entries, and in an agent's `metrics:` entries.
-LIBRARY_KEYS = {"needs", "pegasus", "deepeval", "criteria", "module", "columns", "call", *STANDARD_FIELDS}
+LIBRARY_KEYS = {"needs", "pegasus", "deepeval", "criteria", "deterministic", "module", "columns", "call", *STANDARD_FIELDS}
 AGENT_KEYS = {"type", "threshold", "rubric", "criteria", "needs", "engine", "method", "background", "options",
               *STANDARD_FIELDS}
 COLUMN_SOURCES = {*STANDARD_FIELDS, "background"}     # what a `columns:` entry can map from
@@ -52,7 +52,14 @@ def library() -> dict[str, dict[str, Any]]:
             raise ConfigError(f"{where} has unknown keys {sorted(set(entry) - LIBRARY_KEYS)}")
         if not entry.get("needs") or set(entry["needs"]) - set(STANDARD_FIELDS):
             raise ConfigError(f"{where} needs `needs:` from {list(STANDARD_FIELDS)}")
-        if not (entry.get("pegasus") or entry.get("deepeval") or entry.get("criteria")):
+        engines = [key for key in ("pegasus", "deepeval", "criteria") if entry.get(key)]
+        if "deterministic" in entry:
+            target = entry["deterministic"]
+            if engines or not isinstance(target, str) or not target or not all(
+                part.isidentifier() for part in target.split(".")
+            ) or "." not in target:
+                raise ConfigError(f"{where}: deterministic requires a dotted Python callable and its own entry")
+        elif not engines:
             raise ConfigError(f"{where} needs at least one of pegasus / deepeval / criteria")
         if set(entry.get("columns") or {}) - COLUMN_SOURCES:
             raise ConfigError(f"{where} columns: keys must be from {sorted(COLUMN_SOURCES)}")
@@ -96,5 +103,7 @@ def validate_metric(name: str, spec: dict[str, Any], where: str = "") -> None:
         available = {"pegasus"} if base.get("pegasus") else set()
         if custom or base.get("deepeval") or base.get("criteria"):
             available.add("deepeval")
+        if base.get("deterministic"):
+            available.add("deterministic")
         if engine not in available:
             raise ConfigError(f"{where}: metric '{name}' can't run on '{engine}' (available: {sorted(available)})")

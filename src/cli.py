@@ -94,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd.add_argument("--metrics", nargs="+", help="only these judges this time (default: the suite's)")
         cmd.add_argument("--build", default="", help="build/version label stored with the results")
         cmd.add_argument("--offline", action="store_true", help="reuse saved traces, don't call the agent")
-        cmd.add_argument("--no-judges", action="store_true", help="deterministic checks only")
+        cmd.add_argument("--no-judges", action="store_true", help="disable LLM judges")
         cmd.add_argument("--case", action="append", dest="cases", help="only this test_case_id (repeatable)")
         if name != "run":
             cmd.add_argument("--from-run", help="use a saved run ('latest' or a run id) instead of running")

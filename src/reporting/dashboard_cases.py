@@ -98,17 +98,35 @@ def show_answer_column(case: CaseResult, col) -> None:
 
 
 def show_results_column(case: CaseResult, col, suite_checks: list | None) -> None:
-    """Draw a case's right column: LLM judges, then deterministic checks."""
+    """Draw a case's right column: Evaluation metrics, then deterministic checks."""
     judges, groups = ui.split(case)
     with col.container(border=True):
         counts = ui.tally(judges)
-        html(f'<div class="card-label">LLM judges<span class="count">'
+        html(f'<div class="card-label">Evaluation metrics<span class="count">'
              f'{ui.ran(counts) + " passed" if judges else ""}</span></div>')
         if judges:
             html("".join(ui.judge_html(r) for r in judges))
+            for result in judges:
+                if scenarios := result.details.get("scenarios"):
+                    with st.expander(f"{ui.label(result.name)} scenarios"):
+                        st.dataframe([
+                            {
+                                "Scenario": row["id"],
+                                "Status": row["status"].replace("_", " "),
+                                "Critical": row["critical"],
+                                "Expected": row["expected_outcome"],
+                                "Actual": ", ".join(row["actual_outcome"]) if isinstance(
+                                    row["actual_outcome"], list
+                                ) else row["actual_outcome"],
+                                "Matched paths": ", ".join(str(path["path_id"]) for path in row["matched_paths"]),
+                                "Reason": row["reason"],
+                            }
+                            for row in scenarios
+                        ], hide_index=True)
+                        st.json(scenarios, expanded=False)
         else:
             html('<div class="note">Not run: the case stopped before the judges (see the error above).</div>'
-                 if case.error else '<div class="note">This suite runs no LLM judges.</div>')
+                 if case.error else '<div class="note">This suite runs no Evaluation metrics.</div>')
     with col.container(border=True):
         checks = [r for g in groups.values() for r in g]
         counts = ui.tally(checks)
@@ -168,7 +186,7 @@ def show_case_list(r: Run, key: str, status_filter: list | None, search: str) ->
     shown.sort(key=lambda c: {ERROR: 0, FAIL: 1, PASS: 2}[c.status])
     top = st.columns([3, 1])
     top[0].caption(f"{len(shown)} of {len(r.cases)} cases · problems first · use the sidebar to filter. "
-                   "Left: what was asked and answered. Right: LLM judges, then deterministic checks.")
+                   "Left: what was asked and answered. Right: Evaluation metrics, then deterministic checks.")
     pages = max(1, -(-len(shown) // PAGE_SIZE))
     page = (top[1].number_input("Page", 1, pages, 1, label_visibility="collapsed", key=f"page_{key}")
             if pages > 1 else 1)

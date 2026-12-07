@@ -34,6 +34,16 @@ def run_judge(name: str, spec: dict[str, Any], fields: dict[str, Any]) -> Result
     values = {f: fields.get(metric.get(f, f)) for f in metric["needs"]}
     result = Result(name=name, kind="judge", status=SKIP, threshold=threshold)
 
+    if target := metric.get("deterministic"):
+        result.engine = "deterministic"
+        try:
+            module, _, function = target.rpartition(".")
+            evaluate = getattr(importlib.import_module(module), function)
+            result.status, result.score, result.reason, result.details = evaluate(values, threshold)
+        except Exception as exc:  # noqa: BLE001 — surfaced as ERROR, never as a low score
+            result.status, result.reason = ERROR, f"{type(exc).__name__}: {exc}"
+        return result
+
     missing = [metric.get(f, f) for f, v in values.items() if is_empty(v)]
     if missing:
         result.reason = f"skipped: case has no {', '.join(missing)}"

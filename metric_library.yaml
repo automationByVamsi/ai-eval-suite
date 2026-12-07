@@ -5,9 +5,14 @@
 # Keys: needs (fields read) | pegasus (class in pegasus.metrics.rag or .<module>) | module (if not rag)
 #   columns (our field -> Pegasus column) | call: keywords (pass columns as arguments, not a DataFrame)
 #   deepeval (class in deepeval.metrics) | criteria (GEval rubric text) | question/answer/...: <field> (remap)
+#   deterministic (dotted Python callable returning status, score, reason and details)
 # Per agent in agent.yaml: threshold (default 0.7), engine, method, background, options.
 
 judge_temperature: 0.0          # every judge's LLM; scores at different temperatures are not comparable
+
+pam_decision_logic_correctness:
+  needs: [answer, expected_answer]
+  deterministic: agents.resolution_agent.pam_metric.evaluate
 
 relevance:
   needs: [question, answer]
