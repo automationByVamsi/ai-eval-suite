@@ -73,6 +73,34 @@ and reasons. M01 runs locally and requires no judge model or credentials.
 
 ### Draft and reuse an Athena answer key
 
+The PAM suite can prepare a missing draft as part of a normal run:
+
+```sh
+make run AGENT=resolution_agent SUITE=pam CASE=TC_001 OFFLINE=1 PAM_DRAFT=1
+```
+
+Set `expected.pam_scope` in each PAM case to the procedure scope. You can also set
+`expected.pam_issue` to a generalized issue description to send to CorteX in place
+of the trace issue. Omit `OFFLINE=1` to call the agents and draft from the new trace
+in the same run.
+
+With `PAM_DRAFT=1` and LLM calls enabled, the suite drafts only when no matching
+reviewed key or pending draft exists. It writes the draft under `outputs/pam-keys/`
+and reports **Awaiting rule review** with both the draft path and the reviewed-key
+destination. Review the rules and scenarios as described below, then save a copy
+at the reported `.reviewed.json` path. Replay the same trace:
+
+```sh
+make run AGENT=resolution_agent SUITE=pam CASE=TC_001 OFFLINE=1 JUDGES=0
+```
+
+The run automatically picks up the reviewed key. Cases with the same scope, Athena
+page snapshots, and Domain Pack share a draft and reviewed key. A different source
+snapshot produces a different key. `JUDGES=0` suppresses automatic CorteX drafting,
+even with `PAM_DRAFT=1`, while still allowing reviewed-key scoring.
+
+### Generate a draft explicitly
+
 From the repository root, use the existing CorteX configuration to generate a draft
 from a saved standalone trace. Supply a stable business scope shared by cases using
 the same procedure. Use `--issue` to substitute a generalized issue statement when

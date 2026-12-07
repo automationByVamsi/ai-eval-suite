@@ -37,6 +37,12 @@ def problems(case: CaseResult) -> list[dict[str, str]]:
 def explain_case_error(error: str) -> tuple[str, str]:
     """Return (title, how to fix) for a case that could not be evaluated at all."""
     text = error.lower()
+    if text.startswith("awaiting rule review"):
+        return ("Awaiting rule review",
+                "Review the draft at the path shown and save the approved key. Replay the same trace with OFFLINE=1.")
+    if text.startswith("no matching reviewed pam answer key"):
+        return ("Reviewed PAM answer key needed",
+                "To prepare a draft from the saved trace, run the PAM suite with OFFLINE=1 PAM_DRAFT=1 JUDGES=1.")
     if "no saved trace" in text:
         return ("No saved trace to replay",
                 "OFFLINE=1 replays the last saved trace of each case. Run the case once without OFFLINE=1.")

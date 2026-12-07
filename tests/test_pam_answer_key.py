@@ -113,3 +113,61 @@ def test_reviewed_key_runs_in_existing_offline_suite(trace, reply, tmp_path, mon
     (result,) = run.cases[0].results
     assert (result.status, result.score) == ("pass", 1.0)
     assert run.cases[0].details["pam_answer_key"]["version"] == 1
+
+
+def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
+    from agents.resolution_agent.pam_answer_key import cache_files
+    from src.reporting.dashboard_parts import explain_case_error
+
+    class CorteX:
+        calls = 0
+
+        def generate(self, prompt):
+            self.calls += 1
+            assert "Generalized issue" in prompt
+            return json.dumps(reply)
+
+        def get_model_name(self):
+            return "mock"
+
+    model = CorteX()
+    monkeypatch.setattr("src.clients.cortex_client.deepeval_llm", lambda: model)
+    monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
+    for case_id in ("TC_001", "TC_002"):
+        saved = tmp_path / "traces" / "resolution_agent" / "sanity" / f"{case_id}.json"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(trace))
+    cases = [
+        {"test_case_id": case_id, "input": {"complaint_reference": "fixture"},
+         "expected": {"pam_scope": "debit", "pam_issue": "Generalized issue"}}
+        for case_id in ("TC_001", "TC_002")
+    ]
+    monkeypatch.setattr("src.runners.suite_runner.load_cases", lambda *_: cases)
+
+    def run(**kwargs):
+        return run_suite("resolution_agent", "pam", offline=True, **kwargs)
+
+    result = run(judges=False, draft_missing=True)
+    assert all(case.error.startswith("No matching reviewed PAM answer key") for case in result.cases)
+    assert model.calls == 0
+
+    pending, reviewed = cache_files(trace, "debit", tmp_path / "pam-keys")
+    for kwargs in ({"draft_missing": True}, {"draft_missing": True}, {"judges": False}):
+        result = run(**kwargs)
+        assert len(result.cases) == 2
+        for case in result.cases:
+            assert explain_case_error(case.error)[0] == "Awaiting rule review"
+            assert str(pending) in case.error and str(reviewed) in case.error
+    assert model.calls == 1
+
+    reviewed.write_text(json.dumps(approve(json.loads(pending.read_text()))))
+    assert run(judges=False).passed
+    assert model.calls == 1
+
+    trace["raw_events"][0]["actions"]["stateDelta"]["procedure_documents"][0]["content"] += "\nNew guidance."
+    saved.write_text(json.dumps(trace))
+    new_pending, _ = cache_files(trace, "debit", tmp_path / "pam-keys")
+    result = run(draft_missing=True)
+    assert result.cases[0].status == "pass"
+    assert str(new_pending) in result.cases[1].error
+    assert model.calls == 2

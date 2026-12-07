@@ -5,6 +5,8 @@
     "complaint_reference": "REPLACE_WITH_TEST_COMPLAINT_REFERENCE"
   },
   "expected": {
+    "pam_scope": "debit-card-insufficient-funds",
+    "pam_issue": "Treatment of an escalated debit card decline involving insufficient funds",
     "pam_scenarios": [
       {
         "id": "S01",

@@ -9,6 +9,7 @@ REPS  ?= 1
 BUILD ?=
 OFFLINE ?=
 JUDGES ?= 1
+PAM_DRAFT ?= 0
 NAME ?=
 INPUT_FIELD ?= question
 CASE ?=
@@ -23,7 +24,7 @@ TRACE ?=
 LAST ?= 1
 
 FLAGS = --reps $(REPS) $(if $(METRICS),--metrics $(METRICS)) $(if $(BUILD),--build $(BUILD)) $(if $(OFFLINE),--offline) $(if $(filter 0,$(JUDGES)),--no-judges) \
-        $(foreach c,$(CASE),--case $(c))
+        $(foreach c,$(CASE),--case $(c)) $(if $(filter 1,$(PAM_DRAFT)),--draft-missing)
 # Runs in the project's .venv, or in your activated virtual env. --frozen: never re-resolve uv.lock
 # (works without access to SAR, where Pegasus lives).
 UV_RUN = uv run --frozen $(if $(VIRTUAL_ENV),--active)

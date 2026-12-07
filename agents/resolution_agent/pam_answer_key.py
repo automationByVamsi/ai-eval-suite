@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from src.core.exceptions import ConfigError
 from src.utils.adk_trace import state
@@ -109,33 +111,58 @@ def draft(trace, scope, generate, *, issue=None):
     }
 
 
+class StaleAnswerKey(ConfigError):
+    """The reviewed sources differ from those in the current trace."""
+
+
 def save_draft(trace_path: Path, output: Path, scope: str, *, issue: str | None = None) -> None:
-    from src.clients.cortex_client import deepeval_llm
     from src.core.env import load_agent_env
 
-    if output.exists():
-        raise ConfigError(f"Draft already exists at {output}. Reuse it or select a new output path.")
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
     load_agent_env("resolution_agent")
+    write_draft(trace, output, scope, issue=issue)
+
+
+def cache_files(trace, scope, folder: Path) -> tuple[Path, Path]:
+    """Key automatic reuse by procedure scope and source snapshot."""
+    if not _text(scope):
+        raise ConfigError("Set expected.pam_scope to a stable procedure scope.")
+    _, _, manifest = _context(trace)
+    prefix = re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")[:48] or "scope"
+    stem = f"{prefix}-{_hash([scope, manifest])[:16]}"
+    return folder / f"{stem}.draft.json", folder / f"{stem}.reviewed.json"
+
+
+def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) -> None:
+    from src.clients.cortex_client import deepeval_llm
+
     model = None
 
     def generate(prompt):
         nonlocal model
-        model = deepeval_llm()
         try:
+            model = deepeval_llm()
             return model.generate(prompt)
         except Exception:
             raise ConfigError("CorteX rule extraction failed. Check the configured model and connection.") from None
 
-    key = draft(trace, scope, generate, issue=issue)
-    key["model"] = model.get_model_name()
     output.parent.mkdir(parents=True, exist_ok=True)
+    lock = output.with_suffix(".lock")
     try:
-        with output.open("x", encoding="utf-8") as target:
-            json.dump(key, target, indent=2, ensure_ascii=False)
-            target.write("\n")
+        lock.mkdir()
     except FileExistsError:
-        raise ConfigError(f"Draft already exists at {output}.") from None
+        raise ConfigError(f"Rule draft generation already in progress for {output}.") from None
+    try:
+        if output.exists():
+            raise ConfigError(f"Draft already exists at {output}. Reuse it or select a new output path.")
+        key = draft(trace, scope, generate, issue=issue)
+        key["model"] = model.get_model_name()
+        with TemporaryDirectory(dir=output.parent) as temporary:
+            candidate = Path(temporary) / output.name
+            candidate.write_text(json.dumps(key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            candidate.replace(output)
+    finally:
+        lock.rmdir()
 
 
 def reviewed_scenarios(trace, key, scope):
@@ -146,7 +173,7 @@ def reviewed_scenarios(trace, key, scope):
     if not _text(scope) or key.get("scope") != scope:
         raise ConfigError("PAM answer-key scope differs from expected.pam_scope.")
     if key.get("manifest") != manifest:
-        raise ConfigError("PAM answer key is stale: Athena pages or the Domain Pack changed. Review a new draft.")
+        raise StaleAnswerKey("PAM answer key is stale: Athena pages or the Domain Pack changed. Review a new draft.")
     if (
         not _text(key.get("reviewed_by")) or type(key.get("key_version")) is not int
         or key["key_version"] < 1
