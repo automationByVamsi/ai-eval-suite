@@ -1,0 +1,115 @@
+import json
+
+import pytest
+
+from agents.resolution_agent.pam_answer_key import draft, reviewed_scenarios
+from src.core import paths
+from src.core.exceptions import ConfigError
+from src.runners.suite_runner import run_suite
+
+PASSAGE = "For an eligible third-party complaint, route to the alternate procedure."
+
+
+@pytest.fixture
+def trace():
+    return {"raw_events": [{"actions": {"stateDelta": {
+        "procedure_documents": [{"doc_id": 101, "title": "Procedure", "content": PASSAGE, "is_anchor": True}],
+        "accepted_case": {"envelope": {"issues": [{"statement": "Test issue"}], "records": "exclude me"}},
+        "domain_pack": {"pack_ref": "complaints", "version": "1",
+                        "predicates": {"third_party": {"value_type": "boolean"}},
+                        "outcome_classes": {"drop_to_bau": "Alternate procedure"}},
+        "procedure_application_model": {"decision_paths": [{
+            "path_id": "P1", "outcome": "drop_to_bau",
+            "conditions": [{"slot_id": "third_party", "operator": "equals", "values": ["true"]}],
+        }]},
+        "procedure_judge_trace": "exclude me",
+        "resolution_agent_result": "exclude me",
+    }}}]}
+
+
+@pytest.fixture
+def reply():
+    return {
+        "rules": [{
+            "id": "R1", "description": "Third party", "conditions": ["Third party"],
+            "business_outcome": "Route to alternate procedure", "exclusions": [], "exceptions": [],
+            "dependencies": [], "gaps": [],
+            "sources": [{"doc_id": "101", "section": "Routing", "passage": PASSAGE}],
+        }],
+        "scenarios": [{
+            "id": "S1", "rule_id": "R1", "description": "Third party routes to alternate procedure",
+            "critical": True, "predicates": {"third_party": True}, "expected_outcome": "drop_to_bau",
+            "gaps": [], "validation_status": "approved",
+        }],
+    }
+
+
+def approve(key):
+    key["reviewed_by"] = "Test reviewer"
+    key["scenarios"][0]["validation_status"] = "approved"
+    return key
+
+
+def test_draft_input_and_review_gate(trace, reply):
+    def generate(prompt):
+        context = json.loads(prompt.split("\n\nINPUT JSON\n", 1)[1])
+        assert set(context) == {"scope", "issue_statements", "documents", "domain_pack"}
+        assert context["issue_statements"] == ["General issue"]
+        assert "exclude me" not in prompt and "procedure_application_model" not in prompt
+        return json.dumps(reply)
+
+    key = draft(trace, "debit", generate, issue="General issue")
+    assert key["scenarios"][0]["validation_status"] == "pending"
+    with pytest.raises(ConfigError, match="requires a reviewer"):
+        reviewed_scenarios(trace, key, "debit")
+    scenarios = reviewed_scenarios(trace, approve(key), "debit")
+    assert scenarios[0]["athena_doc_id"] == "101"
+
+
+@pytest.mark.parametrize(("section", "field", "value", "message"), [
+    ("procedure_documents", "content", "Changed source", "stale"),
+    ("domain_pack", "version", "2", "stale"),
+    ("domain_pack", "outcome_classes", {"drop_to_bau": "New definition"}, "stale"),
+])
+def test_changed_context_rejects_reviewed_key(trace, reply, section, field, value, message):
+    key = approve(draft(trace, "debit", lambda _: json.dumps(reply)))
+    section_data = trace["raw_events"][0]["actions"]["stateDelta"][section]
+    (section_data[0] if isinstance(section_data, list) else section_data)[field] = value
+    with pytest.raises(ConfigError, match=message):
+        reviewed_scenarios(trace, key, "debit")
+
+
+def test_fabricated_citation_is_rejected(trace, reply):
+    reply["rules"][0]["sources"][0]["passage"] = "Fabricated quotation"
+    with pytest.raises(ConfigError, match="could not be found"):
+        draft(trace, "debit", lambda _: json.dumps(reply))
+
+
+def test_unresolved_rule_cannot_be_approved(trace, reply):
+    reply["rules"][0]["gaps"] = ["Outcome requires clarification"]
+    key = approve(draft(trace, "debit", lambda _: json.dumps(reply)))
+    with pytest.raises(ConfigError, match="resolve"):
+        reviewed_scenarios(trace, key, "debit")
+
+
+def test_scenario_values_must_match_pack(trace, reply):
+    reply["scenarios"][0]["predicates"]["third_party"] = "yes"
+    with pytest.raises(ConfigError, match="invalid Domain Pack"):
+        draft(trace, "debit", lambda _: json.dumps(reply))
+
+
+def test_reviewed_key_runs_in_existing_offline_suite(trace, reply, tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
+    saved = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    saved.parent.mkdir(parents=True)
+    saved.write_text(json.dumps(trace))
+    key_path = tmp_path / "reviewed.json"
+    key_path.write_text(json.dumps(approve(draft(trace, "debit", lambda _: json.dumps(reply)))))
+    case = {"test_case_id": "TC_001", "input": {"complaint_reference": "fixture"},
+            "expected": {"pam_scope": "debit", "pam_answer_key": str(key_path)}}
+    monkeypatch.setattr("src.runners.suite_runner.load_cases", lambda *_: [case])
+
+    run = run_suite("resolution_agent", "pam", offline=True, judges=False)
+    (result,) = run.cases[0].results
+    assert (result.status, result.score) == ("pass", 1.0)
+    assert run.cases[0].details["pam_answer_key"]["version"] == 1

@@ -70,3 +70,47 @@ The score is the proportion of evaluable scenarios with the expected outcome. Pa
 requires a score of at least 95%, full scenario coverage, and zero critical failures.
 The Streamlit case view shows the metric verdict and a scenario table with matched paths
 and reasons. M01 runs locally and requires no judge model or credentials.
+
+### Draft and reuse an Athena answer key
+
+From the repository root, use the existing CorteX configuration to generate a draft
+from a saved standalone trace. Supply a stable business scope shared by cases using
+the same procedure. Use `--issue` to substitute a generalized issue statement when
+the trace statement includes case-specific details. The request includes the selected
+issue statement, Athena pages, and Domain Pack vocabulary. It excludes the generated
+PAM, Procedure Judge feedback, and final complaint outcome.
+
+```sh
+uv run --frozen python -m src pam-draft \
+  --trace outputs/traces/resolution_agent/sanity/TC_001.json \
+  --scope debit-card-insufficient-funds \
+  --issue "Treatment of an escalated debit card decline involving insufficient funds" \
+  --out outputs/pam-keys/debit-card-insufficient-funds-v1.draft.json
+```
+
+1. Copy the draft to an answer-key file. Review each selected rule against its cited Athena
+   page and section. Resolve any mapping gaps before approval. Give each scenario accurate
+   hypothetical predicates, outcome, and criticality. Remove unselected candidates from the
+   reviewed key, and leave unresolved candidates in the draft.
+2. Set `reviewed_by` on the key and `validation_status: "approved"` on every selected scenario.
+   Increment `key_version` for revisions. Preserve the generated `manifest` so the scorer can
+   check that the key still applies. If a dynamically named PAM slot needs a reviewed mapping,
+   add `predicate_mappings` to the approved scenario as an object mapping that slot to one of
+   the scenario's assigned predicate names.
+3. In the PAM test case, replace inline `expected.pam_scenarios` with the key selection below.
+   Paths are relative to the repository root or absolute.
+
+```json
+{
+  "expected": {
+    "pam_scope": "debit-card-insufficient-funds",
+    "pam_answer_key": "outputs/pam-keys/debit-card-insufficient-funds-v1.reviewed.json"
+  }
+}
+```
+
+Run the same offline `pam` suite. It records the chosen key and version in case details
+and uses the reviewed scenarios without a CorteX call. Another case can select the same
+key if its procedure scope, retrieved page set and content, and Domain Pack match. A
+changed page set or pack requires a new draft and review. Keep keys containing internal
+page text in your approved workspace. The example `outputs/pam-keys/` is git-ignored.

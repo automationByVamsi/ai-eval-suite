@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--no-ping", action="store_true", help="skip the test call to CORTEX")
     commands.add_parser("list", help="show agents and their suites")
 
+    draft = commands.add_parser("pam-draft", help="draft Athena rules from a saved Resolution Agent trace using CorteX")
+    draft.add_argument("--trace", required=True, help="saved standalone Resolution Agent trace JSON")
+    draft.add_argument("--scope", required=True, help="stable business scope for the answer key")
+    draft.add_argument("--out", required=True, help="write the pending draft to this new JSON file")
+    draft.add_argument("--issue", help="generalized issue statement to send in place of the trace statement")
+
     new = commands.add_parser("new-agent", help="create agents/<name>/ from the template")
     new.add_argument("name")
     new.add_argument("--input-field", default="question", help="test case input key sent to the agent")
@@ -107,6 +113,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "doctor":
         return run_doctor(ping=not args.no_ping)
+
+    if args.command == "pam-draft":
+        from pathlib import Path
+
+        from agents.resolution_agent.pam_answer_key import save_draft
+
+        save_draft(Path(args.trace), Path(args.out), args.scope, issue=args.issue)
+        print(f"Draft saved for review at {args.out}")
+        return 0
 
     if args.command == "list":
         for agent_name in list_agents():
