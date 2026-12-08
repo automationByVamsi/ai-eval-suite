@@ -89,7 +89,9 @@ The PAM suite can prepare a missing draft as part of a normal run:
 make run AGENT=resolution_agent SUITE=pam CASE=TC_001 OFFLINE=1 PAM_DRAFT=1
 ```
 
-Set `expected.pam_scope` in each PAM case to the procedure scope. You can also set
+The `pam` and `pam_full` suites use the sanity test cases, so a case needs only
+`input.complaint_reference`. Without `expected.pam_scope`, the key is named after the
+anchor Athena page, for example `athena-45907`. Set `expected.pam_scope` to override it. You can also set
 `expected.pam_issue` to a generalized issue description to send to CorteX in place
 of the trace issue. Omit `OFFLINE=1` to call the agents and draft from the new trace
 in the same run.

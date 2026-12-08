@@ -41,6 +41,7 @@ consistency:
 
 suites:
   pam:
+    testdata: testdata/sanity
     metrics: [pam_decision_logic_correctness]
     checks: none
     traces: sanity

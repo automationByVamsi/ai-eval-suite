@@ -56,7 +56,7 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
         warning = {"pam_trace_warning": error}
 
     expected = case.get("expected", {})
-    scope = expected.get("pam_scope")
+    scope = expected.get("pam_scope") or _anchor_scope(trace)
     try:
         fields = _case_fields(trace, case)
     except (FileNotFoundError, StaleAnswerKey):
@@ -81,3 +81,10 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
     if pending.is_file():
         return {**_read_key(trace, pending, scope), **warning}
     raise ConfigError("No matching PAM answer key. Run with PAM_DRAFT=1 and JUDGES=1 to prepare a draft.")
+
+
+def _anchor_scope(trace):
+    """Name the answer key after the anchor Athena page when the case sets no pam_scope."""
+    documents = state(trace, "procedure_documents")
+    anchors = [doc.get("doc_id") for doc in documents or [] if isinstance(doc, dict) and doc.get("is_anchor")]
+    return f"athena-{anchors[0]}" if len(anchors) == 1 and anchors[0] not in (None, "") else None

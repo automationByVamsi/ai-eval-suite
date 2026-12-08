@@ -127,3 +127,35 @@ def test_full_pam_suite_runs_both_metrics_offline(trace, reply, tmp_path, monkey
     results = {result.name: result for result in run.cases[0].results}
     assert results["pam_decision_logic_correctness"].status == "pass"
     assert (results["pam_reference_agreement"].status, results["pam_reference_agreement"].score) == ("pass", 1.0)
+
+
+def test_sanity_style_case_drafts_and_scores_without_pam_fields(trace, reply, tmp_path, monkeypatch):  # noqa: F811
+    from src.core import paths
+    from src.runners.suite_runner import run_suite
+
+    calls = []
+
+    class CorteX:
+        def generate(self, prompt):
+            calls.append(prompt)
+            return json.dumps(reply if len(calls) == 1 else judgments(reply["scenarios"]))
+
+        def get_model_name(self):
+            return "mock"
+
+    monkeypatch.setattr("src.clients.cortex_client.deepeval_llm", CorteX)
+    monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
+    saved = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    saved.parent.mkdir(parents=True)
+    saved.write_text(json.dumps(trace))
+    case = {"test_case_id": "TC_001", "input": {"complaint_reference": "fixture"}}
+    monkeypatch.setattr("src.runners.suite_runner.load_cases", lambda *_: [case])
+
+    run = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True)
+    results = {result.name: result.status for result in run.cases[0].results}
+    assert results == {"pam_decision_logic_correctness": "pass", "pam_reference_agreement": "pass"}
+    assert run.cases[0].details["pam_answer_key"]["scope"] == "athena-101"
+    assert len(calls) == 2
+
+    again = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True)
+    assert again.cases[0].status == "pass" and len(calls) == 2          # the cached key is reused
