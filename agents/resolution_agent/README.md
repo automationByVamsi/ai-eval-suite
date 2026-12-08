@@ -180,3 +180,19 @@ Keys drafted before prompt version 6 are regenerated automatically. Set
 `PAM_JUDGE_MODEL` to use a different CorteX model for the key judge than for
 drafting. Use `REPS` and more cases in the same `pam_scope` to measure consistency:
 every PAM is scored against the same cached key.
+
+### Consistency and the SME review sheet
+
+Run each case several times live. Each run generates a new PAM, and M01 and M02 score it
+against the cached key for that run's Athena pages.
+
+```sh
+make run AGENT=resolution_agent SUITE=pam_full REPS=5 PAM_DRAFT=1
+make dashboard
+make review-sheet AGENT=resolution_agent SUITE=pam_full
+```
+
+Do not use `OFFLINE=1` here: every run would replay the same saved trace. A case is
+consistent when M01 and M02 pass in every run. The Consistency tab also reports how much
+the retrieved Athena pages overlap between runs. The review sheet has one row per run,
+with the pages and the PAM decision paths in plain English, for SMEs to mark.

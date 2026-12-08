@@ -2,3 +2,8 @@ fields:
   resolution_result: state.resolution_agent_result
   procedure_application_model: state.procedure_application_model
   pam_domain_predicates: state.domain_pack.predicates
+  # PAM consistency and the SME review sheet
+  athena_pages: {path: state.procedure_documents, pick: doc_id}
+  anchor_page: state.procedure_documents[?is_anchor].doc_id
+  pam_path_count: length(state.procedure_application_model.decision_paths)
+  pam_decision_paths: "state.procedure_application_model.decision_paths[*].join(' → ', [join(' AND ', conditions[*].statement), outcome])"

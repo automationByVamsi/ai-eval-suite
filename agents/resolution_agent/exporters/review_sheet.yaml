@@ -1,0 +1,16 @@
+# Resolution Agent: SME review sheet for PAM runs.
+# make review-sheet AGENT=resolution_agent SUITE=pam_full [RUN=..]
+#
+# One row per case and run (REPS > 1 adds a Run column), so reviewers can compare the PAM
+# across repeated runs. The framework adds the M01 and M02 score columns, the case result,
+# the SME verdict and notes, and the raw agent output.
+
+columns:
+  Test case:
+    Complaint reference: input.complaint_reference
+  Athena pages:
+    Anchor page: anchor_page
+    All pages retrieved: athena_pages
+  PAM:
+    Decision paths: pam_path_count
+    Decision paths (conditions → outcome): pam_decision_paths
