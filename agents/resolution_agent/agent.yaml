@@ -45,7 +45,7 @@ suites:
     checks: none
     traces: sanity
   pam_full:
-    testdata: pam
+    testdata: testdata/pam
     metrics: [pam_decision_logic_correctness, pam_reference_agreement]
     checks: none
     traces: sanity
