@@ -23,7 +23,7 @@ DRY_RUN ?=
 TRACE ?=
 LAST ?= 1
 
-FLAGS = --reps $(REPS) $(if $(METRICS),--metrics $(METRICS)) $(if $(BUILD),--build $(BUILD)) $(if $(OFFLINE),--offline) $(if $(filter 0,$(JUDGES)),--no-judges) \
+FLAGS = --reps $(REPS) $(if $(METRICS),--metrics $(METRICS)) $(if $(BUILD),--build $(BUILD)) $(if $(filter-out 0,$(OFFLINE)),--offline) $(if $(filter 0,$(JUDGES)),--no-judges) \
         $(foreach c,$(CASE),--case $(c)) $(if $(filter 1,$(PAM_DRAFT)),--draft-missing)
 # Runs in the project's .venv, or in your activated virtual env. --frozen: never re-resolve uv.lock
 # (works without access to SAR, where Pegasus lives).
