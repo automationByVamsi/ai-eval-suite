@@ -7,7 +7,11 @@ from src.core import paths
 from src.core.exceptions import ConfigError
 from src.utils.adk_trace import state
 
-from agents.resolution_agent.pam_answer_key import StaleAnswerKey, cache_files, reviewed_scenarios, write_draft
+from agents.resolution_agent.pam_answer_key import (
+    StaleAnswerKey, cache_files, reference_rules, reviewed_scenarios, write_draft,
+)
+
+PAM_METRICS = {"pam_decision_logic_correctness", "pam_reference_agreement"}
 
 
 def parse(trace, case):
@@ -34,19 +38,20 @@ def _read_key(trace, key_path, scope):
     scenarios = reviewed_scenarios(trace, key, scope)
     return {
         "pam_scenarios": scenarios,
+        "pam_reference": reference_rules(key),
         "pam_answer_key": {"path": str(key_path), "scope": key["scope"], "version": key["key_version"]},
     }
 
 
 def parse_for_run(trace, case, *, metrics, draft_missing):
-    if "pam_decision_logic_correctness" not in metrics:
+    if not PAM_METRICS & set(metrics):
         return parse(trace, case)
 
     warning = {}
     if error := trace.get("pipeline_error"):
         pam = state(trace, "procedure_application_model")
         decision_paths = pam.get("decision_paths") if isinstance(pam, dict) else None
-        if set(metrics) != {"pam_decision_logic_correctness"} or not isinstance(decision_paths, list) or not decision_paths:
+        if not set(metrics) <= PAM_METRICS or not isinstance(decision_paths, list) or not decision_paths:
             raise ConfigError(error)
         warning = {"pam_trace_warning": error}
 

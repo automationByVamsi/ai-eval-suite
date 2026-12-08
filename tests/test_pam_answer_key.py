@@ -35,6 +35,8 @@ def reply():
             "business_outcome": "Route to alternate procedure", "exclusions": [], "exceptions": [],
             "dependencies": [], "gaps": [],
             "sources": [{"doc_id": "101", "section": "Routing", "passage": PASSAGE}],
+            "outcome": "drop_to_bau", "unexpressed": [],
+            "when": [{"slot_id": "third_party", "operator": "equals", "values": ["true"]}],
         }],
         "scenarios": [{
             "id": "S1", "rule_id": "R1", "description": "Third party routes to alternate procedure",
@@ -192,11 +194,14 @@ def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
     assert "Bank-error condition" in details["scenarios"][3]["reason"]
 
 
-def judgments(scenarios, **overrides):
-    return {"scenarios": [
-        {"id": row["id"], "checks": dict.fromkeys(JUDGE_CHECKS, "pass") | overrides, "reason": "Test finding"}
-        for row in scenarios
-    ]}
+def judgments(scenarios, logic="pass", **overrides):
+    return {
+        "scenarios": [
+            {"id": row["id"], "checks": dict.fromkeys(JUDGE_CHECKS, "pass") | overrides, "reason": "Test finding"}
+            for row in scenarios
+        ],
+        "rules": [{"id": "R1", "logic": logic, "reason": "Test logic finding"}],
+    }
 
 
 @pytest.mark.parametrize(("check", "value", "status"), [

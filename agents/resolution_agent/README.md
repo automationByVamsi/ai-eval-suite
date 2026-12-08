@@ -143,3 +143,40 @@ and uses the validated scenarios without a CorteX call. Another case can select 
 key if its procedure scope, retrieved page set and content, and Domain Pack match. A
 changed page set or pack requires a new extraction. Keep keys containing internal
 page text in your approved workspace. The example `outputs/pam-keys/` is git-ignored.
+
+## M02 — PAM agreement with Athena on every input combination
+
+M01 tests a few scenarios. M02 tests every combination of inputs. The answer key
+(prompt version 6) writes each Athena rule as code: `outcome`, `when` conditions in
+the PAM's own format, and `unexpressed` conditions that no Domain Pack predicate can
+represent. The key judge checks each rule's logic, and only rules that pass are used.
+
+M02 then runs the PAM and the Athena rules on every combination of the predicates
+they use: both Boolean values, every enum value, and numbers on and around each
+boundary (for decline codes 58 and 59, that is 57, 58, 59 and 60). Each combination
+lands in one bucket:
+
+| Bucket | Meaning |
+| --- | --- |
+| `agree` | Same outcome |
+| `disagree` | Different outcome: agent defect |
+| `pam_missing` | Athena decides, no PAM path applies: coverage defect |
+| `pam_conflict` | Two PAM paths give different outcomes: exclusivity defect |
+| `pam_only` | The PAM decides where Athena is silent: check the source |
+| `reference_conflict` | The Athena rules overlap: not scored |
+
+The score is `agree` over all scored combinations. Pass requires 100%. The report
+also lists, per Athena rule, the predicates missing from or extra in the closest PAM
+path, the Athena conditions with no predicate, and the PAM paths no rule confirmed.
+M02 runs locally with no model calls.
+
+Run M01 and M02 together with the `pam_full` suite. The `pam` suite is unchanged.
+
+```sh
+make run AGENT=resolution_agent SUITE=pam_full CASE=TC_001 OFFLINE=1 PAM_DRAFT=1
+```
+
+Keys drafted before prompt version 6 are regenerated automatically. Set
+`PAM_JUDGE_MODEL` to use a different CorteX model for the key judge than for
+drafting. Use `REPS` and more cases in the same `pam_scope` to measure consistency:
+every PAM is scored against the same cached key.

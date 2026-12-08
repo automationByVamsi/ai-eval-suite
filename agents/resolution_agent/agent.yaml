@@ -27,10 +27,20 @@ metrics:
     answer: procedure_application_model
     expected_answer: pam_scenarios
     contexts: pam_domain_predicates
+  pam_reference_agreement:
+    threshold: 1.0
+    answer: procedure_application_model
+    expected_answer: pam_reference
+    contexts: pam_domain_predicates
 
 suites:
   pam:
     metrics: [pam_decision_logic_correctness]
+    checks: none
+    traces: sanity
+  pam_full:
+    testdata: pam
+    metrics: [pam_decision_logic_correctness, pam_reference_agreement]
     checks: none
     traces: sanity
   sanity:

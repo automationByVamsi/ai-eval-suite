@@ -14,6 +14,10 @@ pam_decision_logic_correctness:
   needs: [answer, expected_answer, contexts]
   deterministic: agents.resolution_agent.pam_metric.evaluate
 
+pam_reference_agreement:
+  needs: [answer, expected_answer, contexts]
+  deterministic: agents.resolution_agent.pam_reference.evaluate
+
 relevance:
   needs: [question, answer]
   pegasus: AnswerRelevancy

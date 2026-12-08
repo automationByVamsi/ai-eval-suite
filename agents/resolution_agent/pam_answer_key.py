@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,9 +16,10 @@ from src.utils.adk_trace import state
 from .pam_metric import OUTCOMES
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 5
-JUDGE_VERSION = 1
+PROMPT_VERSION = 6
+JUDGE_VERSION = 2
 JUDGE_CHECKS = {"relevance", "grounding", "completeness", "mapping", "outcome"}
+CONDITION_OPERATORS = {"equals", "not_equals", "in", "not_in", "greater_than", "less_than"}
 
 
 def _text(value):
@@ -99,7 +101,7 @@ def draft(trace, scope, generate, *, issue=None):
         raise ConfigError("Expected a JSON object containing rules and scenarios.")
 
     rules, scenarios = reply.get("rules"), reply.get("scenarios")
-    _validate(rules, scenarios, pages, vocabulary, reviewed=False)
+    _validate(rules, scenarios, pages, vocabulary, reviewed=False, structured=True)
     return {
         "schema_version": SCHEMA_VERSION,
         "prompt_version": PROMPT_VERSION,
@@ -146,7 +148,51 @@ def judge_key(trace, key, generate, *, issue=None):
     except (ValueError, TypeError):
         raise ConfigError("CorteX did not return valid JSON for PAM key validation.") from None
     _read_judgments(payload, [row["id"] for row in key["scenarios"]])
-    return {"version": JUDGE_VERSION, "key_digest": _key_digest(key), "scenarios": payload["scenarios"]}
+    _read_rule_judgments(payload, _structured_rule_ids(key["rules"]))
+    return {"version": JUDGE_VERSION, "key_digest": _key_digest(key), "scenarios": payload["scenarios"],
+            "rules": payload.get("rules") or []}
+
+
+def _structured_rule_ids(rules):
+    return [rule["id"] for rule in rules if isinstance(rule.get("when"), list)]
+
+
+def _read_rule_judgments(payload, rule_ids):
+    """Return {rule id: verdict} for the rule logic check."""
+    rows = payload.get("rules") if isinstance(payload, dict) else None
+    if not rule_ids and not rows:
+        return {}
+    indexed = _index(rows, "rule verdicts")
+    if set(indexed) != set(rule_ids):
+        raise ConfigError("The PAM key judge must return exactly one logic verdict per structured rule.")
+    for row in indexed.values():
+        if not _text(row.get("reason")) or row.get("logic") not in ("pass", "fail", "unclear"):
+            raise ConfigError("The PAM key judge returned an incomplete or invalid rule logic verdict.")
+    return indexed
+
+
+def reference_rules(key):
+    """Return the Athena rules M02 can run as code, with the reason any rule is left out.
+    Call after reviewed_scenarios, which checks the key against the trace."""
+    automated = not _text(key.get("reviewed_by"))
+    verdicts = {}
+    if automated and isinstance(key.get("judge"), dict):
+        verdicts = {row["id"]: row for row in key["judge"].get("rules") or [] if isinstance(row, dict)}
+    rows = []
+    for rule in key.get("rules") or []:
+        reason = None
+        if not isinstance(rule.get("when"), list) or not rule["when"]:
+            reason = "Rule has no structured logic. Regenerate the key with prompt version 6."
+        elif rule.get("outcome") not in OUTCOMES:
+            reason = "Athena does not establish a usable outcome for this rule."
+        elif automated and (verdicts.get(rule["id"]) or {}).get("logic") != "pass":
+            verdict = verdicts.get(rule["id"])
+            reason = f"Rule logic not validated: {verdict.get('reason')}" if verdict else "No independent logic verdict."
+        rows.append({
+            "id": rule["id"], "outcome": rule.get("outcome"), "when": rule.get("when"),
+            "unexpressed": rule.get("unexpressed") or [], "usable": reason is None, "reason": reason,
+        })
+    return {"rules": rows}
 
 
 class StaleAnswerKey(ConfigError):
@@ -180,9 +226,11 @@ def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) ->
 
     models = []
 
-    def generate(prompt):
+    def generate(prompt, model_name=None):
         try:
             model = deepeval_llm()
+            if model_name:
+                model.model_id = model_name
             models.append(model.get_model_name())
             return model.generate(prompt)
         except Exception:
@@ -209,7 +257,8 @@ def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) ->
 
             key = draft(trace, scope, regenerate, issue=issue)
         if key["scenarios"]:
-            key["judge"] = judge_key(trace, key, generate, issue=issue)
+            judge_model = os.environ.get("PAM_JUDGE_MODEL", "").strip() or None
+            key["judge"] = judge_key(trace, key, lambda prompt: generate(prompt, judge_model), issue=issue)
             key["judge"]["model"] = models[-1]
         key["model"] = models[0]
         with TemporaryDirectory(dir=output.parent) as temporary:
@@ -238,7 +287,8 @@ def reviewed_scenarios(trace, key, scope):
     ):
         raise ConfigError("PAM answer key requires a positive integer key_version.")
     rules, scenarios = key.get("rules"), key.get("scenarios")
-    _validate(rules, scenarios, pages, vocabulary, reviewed=not automated)
+    _validate(rules, scenarios, pages, vocabulary, reviewed=not automated,
+              structured=automated and key.get("prompt_version", 0) >= 6)
     judgments = {}
     if automated and (audit := key.get("judge")) is not None:
         if not isinstance(audit, dict) or audit.get("version") != JUDGE_VERSION or audit.get("key_digest") != _key_digest(key):
@@ -311,7 +361,7 @@ def _section_texts(text, section):
         yield _normalize(text[heading.end():end])
 
 
-def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
+def _validate(rules, scenarios, pages, vocabulary, *, reviewed, structured=False):
     rules_by_id = _index(rules, "rules")
     _index(scenarios, "scenarios")
     page_text = {page["id"]: page["content"] for page in pages}
@@ -335,6 +385,8 @@ def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
                     f"Athena citation passage could not be found for rule {rule['id']!r}, "
                     f"document {doc_id!r}, section {section!r}."
                 )
+        if structured:
+            _validate_logic(rule, vocabulary)
 
     if reviewed and not scenarios:
         raise ConfigError("The reviewed PAM answer key needs at least one approved scenario.")
@@ -362,6 +414,43 @@ def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
             mappings = scenario.get("predicate_mappings", {})
             if not isinstance(mappings, dict) or not all(_text(v) and v in values for v in mappings.values()):
                 raise ConfigError("Predicate mappings must reference a value supplied by the reviewed scenario.")
+
+
+def _validate_logic(rule, vocabulary):
+    """Check the rule's machine-readable logic against the Domain Pack."""
+    outcome, when, unexpressed = rule.get("outcome"), rule.get("when"), rule.get("unexpressed")
+    if outcome is not None and (outcome not in OUTCOMES or outcome not in vocabulary["outcome_classes"]):
+        raise ConfigError(f"Rule {rule['id']!r} has an unsupported outcome code.")
+    if not isinstance(when, list) or (outcome is not None and not when) or not isinstance(unexpressed, list):
+        raise ConfigError(f"Rule {rule['id']!r} needs `when` conditions and an `unexpressed` list.")
+    clauses = {*rule["conditions"], *rule["exclusions"], *rule["exceptions"]}
+    if not all(_text(item) and item in clauses for item in unexpressed):
+        raise ConfigError(f"Rule {rule['id']!r} lists an unexpressed condition that is not one of its conditions.")
+    for condition in when:
+        if not isinstance(condition, dict):
+            raise ConfigError(f"Rule {rule['id']!r} has a malformed condition.")
+        slot, operator, values = condition.get("slot_id"), condition.get("operator"), condition.get("values")
+        definition = vocabulary["predicates"].get(slot) if isinstance(slot, str) else None
+        if definition is None or operator not in CONDITION_OPERATORS or not isinstance(values, list) or not values:
+            raise ConfigError(f"Rule {rule['id']!r} has an unknown predicate, operator, or empty values.")
+        if operator not in ("in", "not_in") and len(values) != 1:
+            raise ConfigError(f"Rule {rule['id']!r}: {operator} on {slot} needs exactly one value.")
+        if not all(_valid_value(_typed(value, definition), definition) for value in values):
+            raise ConfigError(f"Rule {rule['id']!r} has an invalid value for {slot}.")
+
+
+def _typed(value, definition):
+    """Read a condition literal written as a string, as PAM conditions are."""
+    kind = definition.get("value_type")
+    if isinstance(value, str) and kind == "boolean" and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    if isinstance(value, str) and kind in {"number", "money"}:
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+        return int(number) if number.is_integer() else number
+    return value
 
 
 def _valid_value(value, definition):

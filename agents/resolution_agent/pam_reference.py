@@ -1,0 +1,217 @@
+"""M02: compare the PAM with the Athena reference rules on every input combination."""
+
+from __future__ import annotations
+
+from collections import Counter
+from itertools import product
+from typing import Any
+
+from src.core.results import ERROR, FAIL, PASS
+
+from .pam_metric import OUTCOMES
+
+OPERATORS = {"equals", "not_equals", "in", "not_in", "greater_than", "less_than"}
+MAX_COMBINATIONS = 50_000
+EXAMPLES = 5
+
+# What each combination of inputs can show.
+AGREE = "agree"                    # same outcome
+DISAGREE = "disagree"              # different outcome: agent defect
+PAM_MISSING = "pam_missing"        # Athena decides, the PAM has no path: coverage defect
+PAM_CONFLICT = "pam_conflict"      # two PAM paths with different outcomes: exclusivity defect
+PAM_ONLY = "pam_only"              # the PAM decides, Athena does not: needs confirmation
+REFERENCE_CONFLICT = "reference_conflict"  # the reference itself is ambiguous: not scored
+UNDECIDED = "both_undecided"
+DEFECTS = (DISAGREE, PAM_MISSING, PAM_CONFLICT)
+
+
+def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
+    """Return the verdict, agreement score, summary, and diagnostics."""
+    pam, reference, definitions = values.get("answer"), values.get("expected_answer"), values.get("contexts")
+    paths = pam.get("decision_paths") if isinstance(pam, dict) else None
+    if not isinstance(paths, list) or not paths or not all(_path_ok(path) for path in paths):
+        return ERROR, None, "Missing or malformed PAM decision_paths.", {}
+    if not isinstance(reference, dict) or not isinstance(reference.get("rules"), list):
+        return ERROR, None, "No Athena reference rules for this case. Use a key drafted with prompt version 6.", {}
+    if not isinstance(definitions, dict):
+        return ERROR, None, "Missing Domain Pack predicate definitions.", {}
+
+    rules = [rule for rule in reference["rules"] if rule.get("usable")]
+    skipped = [{"id": rule.get("id"), "reason": rule.get("reason")} for rule in reference["rules"] if not rule.get("usable")]
+    if not rules:
+        return ERROR, None, "No usable Athena reference rules.", {"skipped_rules": skipped}
+
+    domains, problem = _domains(paths, rules, definitions)
+    if problem:
+        return ERROR, None, problem, {"skipped_rules": skipped}
+
+    slots = sorted(domains)
+    counts, examples = Counter(), {}
+    assumed = Counter()
+    confirmed_paths = set()
+    for combination in product(*(domains[slot] for slot in slots)):
+        case = dict(zip(slots, combination))
+        fired_rules = [rule for rule in rules if _all(rule["when"], case)]
+        fired_paths = [path for path in paths if _all(path["conditions"], case)]
+        bucket = _bucket({rule["outcome"] for rule in fired_rules}, {path["outcome"] for path in fired_paths})
+        counts[bucket] += 1
+        if bucket == AGREE:
+            confirmed_paths.update(str(path.get("path_id")) for path in fired_paths)
+        if any(rule.get("unexpressed") for rule in fired_rules) and bucket in (AGREE, *DEFECTS):
+            assumed[bucket] += 1
+        if bucket != AGREE and len(examples.setdefault(bucket, [])) < EXAMPLES:
+            examples[bucket].append({
+                "inputs": case,
+                "athena_rules": [rule["id"] for rule in fired_rules],
+                "athena_outcome": sorted({rule["outcome"] for rule in fired_rules}),
+                "pam_paths": [path.get("path_id") for path in fired_paths],
+                "pam_outcome": sorted({path["outcome"] for path in fired_paths}),
+            })
+
+    defects = sum(counts[bucket] for bucket in DEFECTS)
+    compared = counts[AGREE] + defects
+    score = counts[AGREE] / compared if compared else None
+    conditions = _condition_comparison(rules, paths)
+    unexpressed = sum(len(row["unexpressed"]) for row in conditions)
+    unconfirmed = sorted(str(path.get("path_id")) for path in paths if str(path.get("path_id")) not in confirmed_paths)
+
+    if score is None:
+        status = ERROR
+    else:
+        status = PASS if score >= threshold else FAIL
+    total = sum(counts.values())
+    reason = (
+        f"{counts[AGREE]} of {compared} decided input combinations agree with Athena "
+        f"({counts[DISAGREE]} different outcome, {counts[PAM_MISSING]} no PAM path, "
+        f"{counts[PAM_CONFLICT]} conflicting PAM paths). {counts[PAM_ONLY]} decided by the PAM only. "
+        f"{unexpressed} Athena conditions have no Domain Pack predicate. "
+        f"PAM paths not confirmed: {len(unconfirmed)} of {len(paths)}."
+    )
+    return status, score, reason, {
+        "combinations": total,
+        "inputs": {slot: domains[slot] for slot in slots},
+        "counts": {bucket: counts[bucket] for bucket in (AGREE, *DEFECTS, PAM_ONLY, REFERENCE_CONFLICT, UNDECIDED)},
+        "agreement_assuming_unexpressed_conditions": dict(assumed),
+        "examples": examples,
+        "pam_paths_confirmed": sorted(confirmed_paths),
+        "pam_paths_not_confirmed": unconfirmed,
+        "condition_comparison": conditions,
+        "reference_rules": [rule["id"] for rule in rules],
+        "skipped_rules": skipped,
+    }
+
+
+def _bucket(athena: set, pam: set) -> str:
+    if len(athena) > 1:
+        return REFERENCE_CONFLICT
+    if len(pam) > 1:
+        return PAM_CONFLICT
+    if athena and pam:
+        return AGREE if athena == pam else DISAGREE
+    if athena:
+        return PAM_MISSING
+    return PAM_ONLY if pam else UNDECIDED
+
+
+def _domains(paths: list, rules: list, definitions: dict) -> tuple[dict, str | None]:
+    """Choose test values per predicate: both Booleans, every enum value, numbers around each boundary."""
+    literals: dict[str, set] = {}
+    for condition in [c for path in paths for c in path["conditions"]] + [c for rule in rules for c in rule["when"]]:
+        literals.setdefault(condition["slot_id"], set()).update(condition["values"])
+
+    domains = {}
+    for slot, seen in literals.items():
+        kind = (definitions.get(slot) or {}).get("value_type")
+        if kind == "boolean":
+            domains[slot] = [False, True]
+        elif kind == "enum":
+            options = (definitions[slot].get("enum_values") or [])
+            domains[slot] = list(options) or sorted(str(value) for value in seen)
+        elif kind in {"number", "money"}:
+            numbers = {_number(value) for value in seen}
+            if None in numbers:
+                return {}, f"Non-numeric condition value for {slot}."
+            points = sorted({point for number in numbers for point in (number - 1, number, number + 1)})
+            domains[slot] = [int(point) if float(point).is_integer() else point for point in points]
+        else:
+            return {}, f"Predicate {slot} has unsupported type {kind!r} for an input sweep."
+
+    size = 1
+    for options in domains.values():
+        size *= len(options)
+    if size > MAX_COMBINATIONS:
+        return {}, f"{size} input combinations exceed the limit of {MAX_COMBINATIONS}."
+    return domains, None
+
+
+def _all(conditions: list, case: dict) -> bool:
+    return all(_holds(condition, case[condition["slot_id"]]) for condition in conditions)
+
+
+def _holds(condition: dict, value: Any) -> bool:
+    operator, targets = condition["operator"], condition["values"]
+    if operator in {"greater_than", "less_than"}:
+        actual, target = _number(value), _number(targets[0])
+        return actual is not None and target is not None and (
+            actual > target if operator == "greater_than" else actual < target
+        )
+    matches = _encoded(value) in {_encoded(target) for target in targets}
+    return not matches if operator in {"not_equals", "not_in"} else matches
+
+
+def _condition_comparison(rules: list, paths: list) -> list[dict]:
+    """For each Athena rule, compare its predicates with the closest PAM path that has the same outcome."""
+    rows = []
+    for rule in rules:
+        wanted = {condition["slot_id"] for condition in rule["when"]}
+        candidates = [path for path in paths if path["outcome"] == rule["outcome"]]
+        best = max(candidates, key=lambda path: _overlap(wanted, path), default=None)
+        have = {condition["slot_id"] for condition in best["conditions"]} if best else set()
+        rows.append({
+            "rule": rule["id"],
+            "outcome": rule["outcome"],
+            "closest_pam_path": best.get("path_id") if best else None,
+            "missing_in_pam": sorted(wanted - have),
+            "extra_in_pam": sorted(have - wanted),
+            "unexpressed": list(rule.get("unexpressed") or []),
+        })
+    return rows
+
+
+def _overlap(wanted: set, path: dict) -> float:
+    have = {condition["slot_id"] for condition in path["conditions"]}
+    return len(wanted & have) / len(wanted | have) if wanted | have else 1.0
+
+
+def _path_ok(path: Any) -> bool:
+    return isinstance(path, dict) and path.get("outcome") in OUTCOMES and isinstance(path.get("conditions"), list) and all(
+        _condition_ok(condition) for condition in path["conditions"]
+    )
+
+
+def _condition_ok(condition: Any) -> bool:
+    return (
+        isinstance(condition, dict) and isinstance(condition.get("slot_id"), str)
+        and condition.get("operator") in OPERATORS
+        and isinstance(condition.get("values"), list) and bool(condition["values"])
+        and all(isinstance(value, (bool, int, float, str)) for value in condition["values"])
+    )
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _encoded(value: Any) -> str:
+    """ADK conditions encode Boolean and numeric literals as strings."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    number = _number(value)
+    if number is not None and number.is_integer():
+        return str(int(number))
+    return str(value).strip().lower()

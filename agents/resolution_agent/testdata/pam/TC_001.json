@@ -2,7 +2,7 @@
   "test_case_id": "TC_001",
   "description": "M01 — PAM Decision Logic Correctness",
   "input": {
-    "complaint_reference": "REPLACE_WITH_TEST_COMPLAINT_REFERENCE"
+    "complaint_reference": "NC10012202"
   },
   "expected": {
     "pam_scope": "debit-card-insufficient-funds",

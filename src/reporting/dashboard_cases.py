@@ -30,7 +30,7 @@ def _case_header(case: CaseResult, reps: int) -> tuple[str, str]:
     color = {PASS: "green", FAIL: "red", ERROR: "orange"}[case.status]
     icon = {PASS: ":material/check_circle:", FAIL: ":material/cancel:", ERROR: ":material/error:"}[case.status]
     question = ui.short(case.description or case.question or "", 80) if any(
-        result.name == "pam_decision_logic_correctness" for result in case.results
+        result.name in PAM_METRICS for result in case.results
     ) else ui.short(case.question or case.description or "", 80)
     bits = [f":{color}[**{case.status.upper()}**]", f"**{case.case_id}**"]
     if reps > 1:
@@ -181,7 +181,56 @@ def show_debug_tabs(case: CaseResult) -> None:
                  "results": [r.__dict__ for r in case.results]}, expanded=False)
 
 
-def show_pam_case(case: CaseResult, result, key: str) -> None:
+PAM_METRICS = ("pam_decision_logic_correctness", "pam_reference_agreement")
+
+
+def show_pam_case(case: CaseResult, key: str) -> None:
+    """Show M01 and M02 for a PAM case, then raw diagnostics on demand."""
+    results = {result.name: result for result in case.results if result.name in PAM_METRICS}
+    if "pam_decision_logic_correctness" in results:
+        _show_m01(case, results["pam_decision_logic_correctness"], key)
+    if "pam_reference_agreement" in results:
+        _show_m02(results["pam_reference_agreement"])
+    widget_key = f"pam_{key}_{case.case_id}_{case.rep}"
+    if st.checkbox("Show saved trace and pipeline details", key=f"{widget_key}_pipeline"):
+        if case.answer:
+            st.code(case.answer[:4000], language="json")
+        show_debug_tabs(case)
+
+
+def _show_m02(result) -> None:
+    """Agreement across every input combination, and where the PAM differs from Athena."""
+    detail = result.details
+    counts = detail.get("counts") or {}
+    st.markdown("#### M02 · Agreement with Athena on every input combination")
+    columns = st.columns(4)
+    columns[0].metric("Agreement", f"{result.score:.1%}" if result.score is not None else "—")
+    columns[1].metric("Combinations", detail.get("combinations", 0))
+    columns[2].metric("Defects", sum(counts.get(k, 0) for k in ("disagree", "pam_missing", "pam_conflict")))
+    columns[3].metric("PAM only", counts.get("pam_only", 0))
+    st.caption(result.reason)
+    if rows := detail.get("condition_comparison"):
+        st.dataframe([
+            {
+                "Athena rule": row["rule"],
+                "Outcome": row["outcome"],
+                "Closest PAM path": row["closest_pam_path"] or "—",
+                "Missing in PAM": ", ".join(row["missing_in_pam"]) or "—",
+                "Extra in PAM": ", ".join(row["extra_in_pam"]) or "—",
+                "No Domain Pack predicate": "; ".join(row["unexpressed"]) or "—",
+            }
+            for row in rows
+        ], hide_index=True, width="stretch")
+    if unconfirmed := detail.get("pam_paths_not_confirmed"):
+        st.warning("PAM paths no Athena rule confirmed: " + ", ".join(unconfirmed))
+    if skipped := detail.get("skipped_rules"):
+        st.caption("Athena rules left out: " + "; ".join(f"{row['id']}: {row['reason']}" for row in skipped))
+    if examples := detail.get("examples"):
+        with st.expander("Example input combinations by result"):
+            st.json(examples, expanded=False)
+
+
+def _show_m01(case: CaseResult, result, key: str) -> None:
     """Put the scenario verdicts first and load raw diagnostics on demand."""
     detail = result.details
     st.markdown("#### M01 · Decision logic correctness")
@@ -212,10 +261,6 @@ def show_pam_case(case: CaseResult, result, key: str) -> None:
         selected = st.selectbox("Scenario", list(range(len(rows))),
                                 format_func=lambda index: rows[index]["id"], key=f"{widget_key}_scenario")
         st.json(rows[selected], expanded=False)
-    if st.checkbox("Show saved trace and pipeline details", key=f"{widget_key}_pipeline"):
-        if case.answer:
-            st.code(case.answer[:4000], language="json")
-        show_debug_tabs(case)
 
 
 def show_case_list(r: Run, key: str, status_filter: list | None, search: str) -> None:
@@ -238,9 +283,8 @@ def show_case_list(r: Run, key: str, status_filter: list | None, search: str) ->
                 html(ui.problem_html(problem))
             if banners := ui.banners_html(case):
                 html(banners)
-            pam = next((result for result in case.results if result.name == "pam_decision_logic_correctness"), None)
-            if pam is not None:
-                show_pam_case(case, pam, key)
+            if any(result.name in PAM_METRICS for result in case.results):
+                show_pam_case(case, key)
                 continue
             left, right = st.columns([1.15, 1], gap="medium")
             show_answer_column(case, left)

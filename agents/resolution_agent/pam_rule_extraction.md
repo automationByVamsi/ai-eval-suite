@@ -16,6 +16,25 @@ For every rule provide these keys:
   Copy exact contiguous supporting passages. Cite each material condition and
   outcome. Use multiple passages when the rule depends on several pages.
 
+For every rule also provide these keys, so the rule can be checked as code:
+
+- `outcome`: the permitted outcome code the rule leads to, or null when the
+  source does not establish one.
+- `when`: the complete condition for the rule to apply, as an array of
+  `{slot_id, operator, values}` objects. `slot_id` is a defined Domain Pack
+  predicate. `operator` is one of `equals`, `not_equals`, `in`, `not_in`,
+  `greater_than`, or `less_than`. `values` is an array of strings: Booleans as
+  "true" or "false", numbers as digits, and enums from the predicate's
+  `enum_values`. Use exactly one value except with `in` and `not_in`.
+  Express every condition, exclusion, and exception the Domain Pack can
+  represent, including the inactive state of every earlier route that takes
+  precedence. For example, any route after the third-party referral includes
+  `third_party_complaint` equals "false". The rule must apply only to cases
+  the source sends to this outcome.
+- `unexpressed`: the exact strings from `conditions`, `exclusions`, and
+  `exceptions` that no Domain Pack predicate can represent. Never drop such a
+  condition and never stretch a predicate beyond its definition to cover it.
+
 For every scenario provide `id`, `rule_id`, and `description` as strings, `critical`
 as a proposed boolean, `predicates` as an object keyed by defined Domain Pack
 predicates with correctly typed scalar values, `expected_outcome` as a permitted
@@ -34,6 +53,11 @@ hypothetical facts. For example, if the procedure first refers third-party
 complaints elsewhere, a test of a later route can explicitly describe a complaint
 raised by the customer. Cite the applicable guidance. Do not infer that a fact
 is false merely because it was omitted, and avoid assigning unrelated predicates.
+
+Make every scenario complete. Assign a value to every Domain Pack predicate
+that appears in the `when` of ANY extracted rule, not only the rule under test.
+Choose values that keep the scenario inside the rule under test, for example a
+decline code of 58 or 59 when the rule applies to in-scope declines.
 
 For each scenario with a proposed outcome, provide `condition_predicates`, an
 object whose keys are the exact strings in the linked rule's `conditions`,
