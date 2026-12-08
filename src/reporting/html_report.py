@@ -330,7 +330,7 @@ def _debug_tabs(case: CaseResult, index: int) -> str:
     raw = json.loads(json.dumps({"case_id": case.case_id, "rep": case.rep, "status": case.status,
                                  "error": case.error, "results": [r.__dict__ for r in case.results]}, default=str))
     tabs = [("Pipeline fields", fields_body), ("Stage timings", timing),
-            ("Test case", json_block(test_case, open_levels=3)), ("Raw result", json_block(raw, open_levels=2))]
+            ("Test case", json_block(test_case)), ("Raw result", json_block(raw))]
     group = f"c{index}"
     buttons = "".join(f'<button class="tab small{" on" * (i == 0)}" data-tab="{group}-{i}">{name}</button>'
                       for i, (name, _) in enumerate(tabs))
@@ -422,7 +422,7 @@ def _answer_html(answer: str) -> str:
     data = parse_json(answer)
     if data is not None:
         return '<div class="caption" style="margin:0 0 6px">Structured output · open nodes or use Find</div>' + \
-            json_block(data, open_levels=1)
+            json_block(data)
     return f'<div class="md">{_markdown(answer)}</div>'
 
 
@@ -430,7 +430,7 @@ def _field_html(value: Any) -> str:
     """A pipeline field in full: JSON as a tree, long text in a scroll box."""
     data = parse_json(value)
     if data is not None:
-        return json_block(data, open_levels=0 if len(json.dumps(data, default=str)) > 400 else 2)
+        return json_block(data)
     text = str(value)
     return f'<div class="cell-text">{ui.esc(text)}</div>' if len(text) > 300 else ui.esc(text)
 

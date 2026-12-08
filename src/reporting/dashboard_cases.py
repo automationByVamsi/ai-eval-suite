@@ -182,10 +182,10 @@ def show_debug_tabs(case: CaseResult) -> None:
         else:
             st.caption("No stage timings in this trace.")
     with case_tab:
-        json_viewer({"input": case.input, "expected": case.expected}, height=320, open_levels=3)
+        json_viewer({"input": case.input, "expected": case.expected}, height=320)
     with raw_tab:
         json_viewer({"case_id": case.case_id, "rep": case.rep, "status": case.status, "error": case.error,
-                     "results": [r.__dict__ for r in case.results]}, height=560, open_levels=2)
+                     "results": [r.__dict__ for r in case.results]}, height=560)
 
 
 def show_answer(answer: str) -> None:
@@ -202,7 +202,7 @@ def show_value(value) -> None:
     """One field in full: JSON as a tree, text as text."""
     data = parse_json(value)
     if data is not None:
-        json_viewer(data, height=440, open_levels=2)
+        json_viewer(data, height=440)
     else:
         st.code(str(value), language=None, wrap_lines=True)
 
@@ -257,7 +257,7 @@ def _show_m01(case: CaseResult, result, key: str) -> None:
     if st.checkbox("Show scenario diagnostics", key=f"{widget_key}_diagnostics") and rows:
         selected = st.selectbox("Scenario", list(range(len(rows))),
                                 format_func=lambda index: rows[index]["id"], key=f"{widget_key}_scenario")
-        json_viewer(rows[selected], height=460, open_levels=3)
+        json_viewer(rows[selected], height=460)
 
 
 def show_case_list(r: Run, key: str, status_filter: list | None, search: str) -> None:

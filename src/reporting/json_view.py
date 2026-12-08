@@ -2,9 +2,10 @@
 A collapsible JSON viewer for big payloads (agent outputs, PAMs, raw results), shared by the HTML
 report and the Streamlit dashboard. No libraries and no network: plain HTML, CSS and JavaScript.
 
-- Nodes open on demand, so an 800 KB trace stays fast.
+- Opens expanded, in a scroll box. Very large payloads open as far as stays fast; the rest opens on click.
+- Hover any node for a copy icon: it copies that part as indented, fully expanded JSON.
 - Find: lists every key or value that matches, with its path; click one to open the tree there.
-- Expand all / Collapse all / Copy JSON. Strings that hold JSON open as JSON too.
+- Expand all / Collapse all / Copy JSON / Tree-Text switch. Strings that hold JSON open as JSON too.
 
     json_block(value)                   HTML for the report (needs JSON_CSS and JSON_JS once per page)
     json_viewer(value, height=520)      draws it in Streamlit
@@ -32,7 +33,7 @@ def parse_json(value: Any) -> Any:
     return None
 
 
-def json_block(value: Any, open_levels: int = 1, eager: bool = False) -> str:
+def json_block(value: Any, open_levels: int = 99, eager: bool = False) -> str:
     """One viewer: toolbar, tree container and the data in a JSON script tag."""
     data = json.dumps(value, ensure_ascii=False, default=str).replace("<", "\\u003c")   # safe inside <script>
     block = f"jv{next(_ids)}"
@@ -41,12 +42,13 @@ def json_block(value: Any, open_levels: int = 1, eager: bool = False) -> str:
             '<button type="button" data-act="expand">Expand all</button>'
             '<button type="button" data-act="collapse">Collapse all</button>'
             '<button type="button" data-act="copy">Copy JSON</button>'
+            '<button type="button" data-act="text">Text view</button>'
             '<span class="jv-note"></span></div>'
-            '<div class="jv-hits" hidden></div><div class="jv-tree"></div></div>'
+            '<div class="jv-hits" hidden></div><div class="jv-tree"></div><pre class="jv-text" hidden></pre></div>'
             f'<script type="application/json" id="{block}">{data}</script>')
 
 
-def json_viewer(value: Any, height: int = 520, open_levels: int = 1) -> None:
+def json_viewer(value: Any, height: int = 520, open_levels: int = 99) -> None:
     """Draw the viewer in Streamlit, in an isolated frame that follows the system light or dark mode."""
     import streamlit.components.v1 as components
 
@@ -61,7 +63,9 @@ def json_viewer(value: Any, height: int = 520, open_levels: int = 1) -> None:
 
 
 JSON_CSS = """
-.jv { border:1px solid var(--border); border-radius:10px; background:var(--surface); overflow:hidden; }
+.jv { border:1px solid var(--border); border-radius:10px; background:var(--surface); overflow:hidden;
+  max-width:100%; min-width:0; }
+.cols > div, .grid td { min-width:0; }
 .jv-bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:8px 10px;
   border-bottom:1px solid var(--border); background:var(--surface-2); position:sticky; top:0; z-index:1; }
 .jv-bar input { flex:1; min-width:160px; padding:6px 9px; border-radius:7px; border:1px solid var(--border);
@@ -89,12 +93,32 @@ JSON_CSS = """
 .jv-meta { color:var(--muted); font-size:11.5px; margin-left:6px; }
 .jv-s { color:#047857; } .jv-n { color:#b45309; } .jv-b { color:#7c3aed; } .jv-z { color:var(--muted); }
 @media (prefers-color-scheme: dark) { .jv-s { color:#34d399; } .jv-n { color:#fbbf24; } .jv-b { color:#c4b5fd; } }
+.jv-text { margin:0; padding:10px 12px; max-height:560px; overflow:auto; font-size:12.5px; line-height:1.5;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; word-break:break-word;
+  color:var(--ink); background:var(--surface); border:none; border-radius:0; }
+.jv-copy { visibility:hidden; border:1px solid var(--border); background:var(--surface); color:var(--ink-2);
+  border-radius:5px; font-size:11px; line-height:1; padding:2px 5px; margin-left:8px; cursor:pointer; font-family:inherit; }
+.jv-tree summary:hover > .jv-copy, .jv-row:hover > .jv-copy { visibility:visible; }
+.jv-copy:hover { color:var(--accent); border-color:var(--accent); }
+.jv-bar button.on { color:var(--accent); border-color:var(--accent); background:var(--accent-wash); }
 .jv-flash { background:var(--warn-wash) !important; outline:2px solid var(--warn); }
 """
 
 JSON_JS = r"""<script>
 (function () {
-  var LIMIT = 4000;                                   // nodes opened by one Expand all
+  var LIMIT = 20000;                                  // nodes opened by one Expand all
+  var DEFAULT = 4000;                                 // nodes opened when a viewer first appears
+  var COPY = '<button type="button" class="jv-copy" title="Copy this part as JSON">⧉ copy</button>';
+  function copyText(text, note) {
+    function done(ok) { if (note) note.textContent = ok ? 'Copied ' + (text.length > 1024 ? Math.round(text.length / 1024) + ' KB' : text.length + ' characters') + '.' : 'Copy is blocked here: use Text view and select the text.'; }
+    function fallback() {
+      var area = document.createElement('textarea'); area.value = text; area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.appendChild(area); area.select(); var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {} document.body.removeChild(area); done(ok);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    else fallback();
+  }
   function kind(v) { return v === null ? 'z' : Array.isArray(v) ? 'a' : typeof v; }
   function maybeJson(v) {
     if (typeof v !== 'string') return null; var t = v.trim();
@@ -115,7 +139,7 @@ JSON_JS = r"""<script>
     var parsed = maybeJson(v), val = parsed || v, t = kind(val);
     if (t !== 'object' && t !== 'a') {
       var row = document.createElement('div'); row.className = 'jv-row'; row.dataset.k = k;
-      row.innerHTML = keyHtml(k) + scalar(v); return row;
+      row.innerHTML = keyHtml(k) + scalar(v) + COPY; row._v = v; return row;
     }
     var d = document.createElement('details'); d.dataset.k = k; d._v = val;
     var n = t === 'a' ? val.length : Object.keys(val).length;
@@ -124,7 +148,7 @@ JSON_JS = r"""<script>
     if (t === 'object') { var name = val.id || val.path_id || val.name || val.key || val.rule || val.slot_id;
                           if (typeof name === 'string') hint = ' ' + esc(name); }
     d.innerHTML = '<summary>' + keyHtml(k) + '<span class="jv-meta">' + preview + (parsed ? ' · JSON text' : '')
-                  + '</span><span class="jv-meta">' + hint + '</span></summary>';
+                  + '</span><span class="jv-meta">' + hint + '</span>' + COPY + '</summary>';
     d.addEventListener('toggle', function () { if (d.open) fill(d); });
     return d;
   }
@@ -139,7 +163,17 @@ JSON_JS = r"""<script>
     if (box._built) return; box._built = true;
     var data = JSON.parse(document.getElementById(box.dataset.src).textContent);
     box._data = data; var tree = box.querySelector('.jv-tree'), root = node(null, data);
-    tree.appendChild(root); if (root.tagName === 'DETAILS') openTo(root, Math.max(1, +box.dataset.open || 1));
+    tree.appendChild(root); if (root.tagName === 'DETAILS') openBudget(root, +box.dataset.open || 1, DEFAULT);
+  }
+  function openBudget(root, levels, budget) {     // breadth first, so big payloads open evenly to a depth
+    var queue = [[root, 0]], count = 0;
+    while (queue.length && count < budget) {
+      var item = queue.shift(), d = item[0];
+      if (item[1] >= levels) continue;
+      d.open = true; fill(d); count += d.children.length;
+      Array.prototype.forEach.call(d.children, function (c) { if (c.tagName === 'DETAILS') queue.push([c, item[1] + 1]); });
+    }
+    return queue.length === 0;
   }
   function search(data, q) {
     var out = [], seen = 0;
@@ -159,6 +193,12 @@ JSON_JS = r"""<script>
     })(data, []);
     return out;
   }
+  function expandStrings(v) {                       // JSON held in strings shows as JSON in Text view too
+    var p = maybeJson(v); if (p) v = p;
+    if (Array.isArray(v)) return v.map(expandStrings);
+    if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = expandStrings(v[k]); }); return o; }
+    return v;
+  }
   function label(path) { return '$' + path.map(function (k) { return typeof k === 'number' ? '[' + k + ']' : '.' + k; }).join(''); }
   function reveal(box, path) {
     var cur = box.querySelector('.jv-tree > details'); if (!cur) return;
@@ -177,18 +217,25 @@ JSON_JS = r"""<script>
     var note = box.querySelector('.jv-note'), hits = box.querySelector('.jv-hits'), find = box.querySelector('.jv-find');
     box.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return; build(box);
+      if (b.classList.contains('jv-copy')) {
+        e.preventDefault(); e.stopPropagation();
+        var holder = b.closest('details, .jv-row'), v = holder._v;
+        copyText(typeof v === 'string' && maybeJson(v) === null ? v : JSON.stringify(maybeJson(v) || v, null, 2), note);
+        return;
+      }
       var root = box.querySelector('.jv-tree > details');
       if (b.dataset.act === 'expand' && root) {
-        var count = 0;
-        (function open(d) { if (count++ > LIMIT) return; d.open = true; fill(d);
-          Array.prototype.forEach.call(d.children, function (c) { if (c.tagName === 'DETAILS') open(c); }); })(root);
-        note.textContent = count > LIMIT ? 'Opened the first ' + LIMIT + ' nodes. Use Find for the rest.' : '';
+        var all = openBudget(root, 999, LIMIT);
+        note.textContent = all ? '' : 'Opened as much as stays fast. Use Text view or Find for the rest.';
       } else if (b.dataset.act === 'collapse' && root) {
         box.querySelectorAll('.jv-tree details').forEach(function (d) { d.open = false; }); root.open = true; note.textContent = '';
       } else if (b.dataset.act === 'copy') {
-        var text = JSON.stringify(box._data, null, 2);
-        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-          function () { note.textContent = 'Copied.'; }, function () { note.textContent = 'Copy is blocked here: select the text instead.'; });
+        copyText(JSON.stringify(box._data, null, 2), note);
+      } else if (b.dataset.act === 'text') {
+        var pre = box.querySelector('.jv-text'), tree = box.querySelector('.jv-tree'), showText = pre.hidden;
+        if (showText && !pre.textContent) pre.textContent = JSON.stringify(expandStrings(box._data), null, 2);
+        pre.hidden = !showText; tree.hidden = showText; b.classList.toggle('on', showText);
+        b.textContent = showText ? 'Tree view' : 'Text view';
       } else if (b.classList.contains('jv-hit')) { reveal(box, JSON.parse(b.dataset.path)); }
     });
     var timer;
@@ -209,9 +256,11 @@ JSON_JS = r"""<script>
   function visible(el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
   function scan() { document.querySelectorAll('.jv').forEach(function (box) {
     if (!box._wired) { box._wired = true; wire(box); } if (!box._built && (box.dataset.eager || visible(box))) build(box); }); }
-  document.addEventListener('toggle', function () { setTimeout(scan, 0); }, true);
-  document.addEventListener('click', function () { setTimeout(scan, 0); });
-  window.addEventListener('resize', scan);
+  var pending = null;                               // one check per burst of events, not one per event
+  function later() { if (pending === null) pending = setTimeout(function () { pending = null; scan(); }, 30); }
+  document.addEventListener('toggle', function (e) { if (!e.target.closest || !e.target.closest('.jv-tree')) later(); }, true);
+  document.addEventListener('click', later);
+  window.addEventListener('resize', later);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
 })();
 </script>"""
