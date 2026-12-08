@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.reporting import dashboard_parts as ui
-from src.reporting.pam_justification import (condition_words, id_words, inputs_words, outcome_names, slot_words,
+from src.reporting.pam_justification import (id_words, inputs_words, outcome_names, slot_words,
                                               value_words)
 
 RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain",
@@ -64,39 +64,59 @@ def _verdict_text(row: dict) -> str:
 
 
 def pam_setup_html(results: list) -> str:
-    """Steps 1-2 of a PAM case: the PAM the agent built and Athena's rules (the answer key)."""
+    """Steps 1-2 of a PAM case as decision tables with the same columns: the PAM the agent built and
+    Athena's rules (the answer key). One column per question, one row per path or rule."""
     d = next((r.details or {} for r in results if r.name == "pam_reference_agreement"), {})
     paths, rules = d.get("pam_paths") or [], d.get("athena_rules") or []
     if not paths and not rules:
         return ""
+    columns = list(dict.fromkeys(c["slot_id"] for item in rules + paths
+                                 for c in item.get("when") or item.get("conditions") or []))
+    head = "".join(f'<th class="q">{ui.esc(slot_words(c))}</th>' for c in columns)
+    legend = ('<div class="caption">Each cell is the answer that row needs. <span class="dt-skip">·</span> = '
+              'not checked.</div>')
     parts = []
     if paths:
-        rows = "".join(f'<tr><td class="mono">{ui.esc(p["path_id"])}</td><td>{_when(p.get("conditions"))}</td>'
+        rows = "".join(f'<tr><td class="mono">{ui.esc(p["path_id"])}</td>{_cells(p.get("conditions"), columns)}'
                        f'<td class="nowrap"><b>{ui.esc(outcome_names(p.get("outcome")))}</b></td></tr>' for p in paths)
         parts.append('<div class="card-label">Step 1 · The decision rules the agent built (PAM)</div>'
-                     '<div class="caption">The agent read Athena and wrote these rules. The first one whose '
-                     'conditions all hold gives the outcome.</div><div class="grid-wrap"><table class="grid">'
-                     f'<tr><th>PAM path</th><th>When</th><th>Outcome</th></tr>{rows}</table></div>')
+                     '<div class="caption">The agent read Athena and wrote these rules. The first row whose '
+                     f'answers all match gives the outcome.</div>{legend}<div class="grid-wrap"><table class="grid dt">'
+                     f'<tr><th>PAM path</th>{head}<th>Outcome</th></tr>{rows}</table></div>')
     if rules:
         rows = "".join(
-            f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b></td><td>{_when(r.get("when"))}'
-            + "".join(f'<div class="caption">+ assumed: {ui.esc(t)} (the Domain Pack can&#x27;t ask this)</div>'
-                      for t in r.get("unexpressed") or [])
-            + f'</td><td class="nowrap"><b>{ui.esc(_rule_outcome(r))}</b></td></tr>' for r in rules)
+            f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b>'
+            + "".join(f'<div class="caption">+ assumes: {ui.esc(t)}</div>' for t in r.get("unexpressed") or [])
+            + f'</td>{_cells(r.get("when"), columns)}<td class="nowrap"><b>{ui.esc(_rule_outcome(r))}</b></td></tr>'
+            for r in rules)
         parts.append('<div class="card-label" style="margin-top:16px">Step 2 · What Athena says (our answer key)'
-                     '</div><div class="caption">Written from the Athena page without seeing the PAM.</div>'
-                     '<div class="grid-wrap"><table class="grid">'
-                     f'<tr><th>Athena rule</th><th>When</th><th>Outcome</th></tr>{rows}</table></div>')
+                     '</div><div class="caption">Written from the Athena page without seeing the PAM. Same columns '
+                     'as Step 1, so rows can be compared directly. “Assumes” = a condition the Domain Pack '
+                     'can\'t ask.</div><div class="grid-wrap"><table class="grid dt">'
+                     f'<tr><th>Athena rule</th>{head}<th>Outcome</th></tr>{rows}</table></div>')
     return '<div class="md-block">' + "".join(parts) + "</div>"
+
+
+def _cells(conditions: Any, columns: list) -> str:
+    """One cell per question: a chip with the answer the row needs, or a faint dot when it isn't checked."""
+    by_slot: dict = {}
+    for c in conditions or []:
+        by_slot.setdefault(c["slot_id"], []).append(c)
+    return "".join(f'<td class="dt-cell">{"".join(_chip(c) for c in by_slot[col])}</td>' if col in by_slot
+                   else '<td class="dt-cell"><span class="dt-skip">·</span></td>' for col in columns)
+
+
+def _chip(condition: dict) -> str:
+    values = [value_words(v) for v in condition.get("values") or []]
+    text = "·".join(v.capitalize() if v in ("yes", "no") else v for v in values)
+    operator = condition.get("operator")
+    prefix = {"not_equals": "not ", "not_in": "not ", "greater_than": "> ", "less_than": "< "}.get(operator, "")
+    kind = {"Yes": "dt-yes", "No": "dt-no"}.get(text, "dt-val") if not prefix else "dt-not"
+    return f'<span class="dt-chip {kind}">{ui.esc(prefix + text)}</span>'
 
 
 def _rule_outcome(rule: dict) -> str:
     return "Athena doesn't say" if rule.get("undecided") else outcome_names(rule.get("outcome"))
-
-
-def _when(conditions: Any) -> str:
-    items = [ui.esc(condition_words(c)) for c in conditions or []]
-    return " <b>and</b> ".join(items) or "always"
 
 
 def _sweep(d: dict) -> str:
@@ -210,5 +230,15 @@ table.grid.compact td.mono { white-space:normal; min-width:200px; max-width:320p
 .md-block table.grid td.why { min-width:300px; }
 .md-block table.grid td.inputs { min-width:260px; max-width:420px; font-size:12px; color:var(--ink-2); }
 details.combo { margin:8px 0; } details.combo > summary { cursor:pointer; font-weight:600; font-size:13px; }
-table.grid td.num { color:var(--muted); } table.grid td.nowrap { white-space:nowrap; }
+table.grid td.num { color:var(--muted); }
+table.dt { table-layout:fixed; width:100%; min-width:900px; }
+table.dt th:first-child { width:250px; } table.dt th:last-child { width:130px; }
+table.dt td:first-child { word-break:break-word; }
+table.dt th.q { white-space:normal; font-size:10.5px; line-height:1.25; text-align:center; }
+table.dt td.dt-cell { text-align:center; }
+.dt-chip { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:600;
+  white-space:nowrap; }
+.dt-yes { background:rgba(22,163,74,.16); color:#16a34a; } .dt-no { background:rgba(100,116,139,.18); }
+.dt-val { background:rgba(79,70,229,.16); } .dt-not { background:rgba(217,119,6,.18); }
+.dt-skip { color:var(--muted); opacity:.6; font-weight:700; } table.grid td.nowrap { white-space:nowrap; }
 """

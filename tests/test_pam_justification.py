@@ -84,6 +84,6 @@ def test_case_shows_pam_athena_rules_and_every_combination():
     assert len(table["rows"]) == result.details["combinations"] == 16
     setup = pam_setup_html([result])
     assert "Step 1 · The decision rules the agent built (PAM)" in setup and "Step 2 · What Athena says" in setup
-    assert "third party: no <b>and</b> code: 58 or 59" in setup and "Athena doesn&#x27;t say" in setup
+    assert '<span class="dt-chip dt-val">58·59</span>' in setup and 'dt-skip' in setup and "Athena doesn&#x27;t say" in setup
     sweep = metric_details_html(result)
     assert "6 combinations to look at" in sweep and "All 16 combinations" in sweep and "✗ Different outcome" in sweep
