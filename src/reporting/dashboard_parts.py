@@ -287,7 +287,7 @@ def scoreboard_html(rows: list[dict[str, Any]], kind: str, show_group: bool = Tr
         mean = f' · mean {row["mean_score"]:.2f}' if row.get("mean_score") is not None and kind == "judge" else ""
         judged = row[PASS] + row[FAIL]
         value = (f'{pct(row["rate"])} <span class="muted">({row[PASS]}/{judged}{mean})</span>'
-                 if row["rate"] is not None else '<span class="muted">never ran</span>')
+                 if row["rate"] is not None else '<span class="muted">No scored verdicts</span>')
         group = (chip(GROUP_TITLES.get(row.get("group", ""), row.get("group", "")), "ghost")
                  if kind == "check" and show_group else "")
         unstable = (chip(f'{len(row["unstable"])} unstable', "warn-soft", ", ".join(row["unstable"]))

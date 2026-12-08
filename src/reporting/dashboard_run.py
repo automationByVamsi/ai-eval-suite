@@ -81,6 +81,20 @@ def show_header(run: Run, stats: dict) -> None:
 
 def show_overview(run: Run, stats: dict, summary: list[dict], consistency_rows: list[dict]) -> None:
     """Draw the Overview tab: KPIs, targets, consistency, scoreboards and cases needing attention."""
+    if "pam_decision_logic_correctness" in run.metrics:
+        results = [r for case in run.cases for r in case.results if r.name == "pam_decision_logic_correctness"]
+        planned = sum(r.details.get("planned", 0) for r in results)
+        passed = sum(r.details.get("passed", 0) for r in results)
+        failed = sum(r.details.get("failed", 0) for r in results)
+        scored = passed + failed
+        columns = st.columns(4)
+        columns[0].metric("M01 correctness", f"{passed / scored:.1%}" if scored else "—")
+        columns[1].metric("Scenario coverage", f"{scored} / {planned}")
+        columns[2].metric("Failed scenarios", failed)
+        columns[3].metric("Not scored", planned - scored)
+        st.caption("Correctness uses scored scenarios. Coverage includes every scenario in the answer key.")
+        show_needs_attention(run)
+        return
     show_kpis(stats)
     show_time_split(run)
     show_targets(run)

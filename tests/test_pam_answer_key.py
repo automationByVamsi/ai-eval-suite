@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agents.resolution_agent.pam_answer_key import draft, reviewed_scenarios
+from agents.resolution_agent.pam_answer_key import JUDGE_CHECKS, draft, judge_key, reviewed_scenarios
 from src.core import paths
 from src.core.exceptions import ConfigError
 from src.runners.suite_runner import run_suite
@@ -13,7 +13,7 @@ PASSAGE = "For an eligible third-party complaint, route to the alternate procedu
 @pytest.fixture
 def trace():
     return {"raw_events": [{"actions": {"stateDelta": {
-        "procedure_documents": [{"doc_id": 101, "title": "Procedure", "content": PASSAGE, "is_anchor": True}],
+        "procedure_documents": [{"doc_id": 101, "title": "Procedure", "content": "## Routing\n" + PASSAGE, "is_anchor": True}],
         "accepted_case": {"envelope": {"issues": [{"statement": "Test issue"}], "records": "exclude me"}},
         "domain_pack": {"pack_ref": "complaints", "version": "1",
                         "predicates": {"third_party": {"value_type": "boolean"}},
@@ -60,7 +60,7 @@ def test_draft_input_and_review_gate(trace, reply):
 
     key = draft(trace, "debit", generate, issue="General issue")
     assert key["scenarios"][0]["validation_status"] == "generated"
-    assert reviewed_scenarios(trace, key, "debit")[0]["validation_status"] == "source_checked"
+    assert reviewed_scenarios(trace, key, "debit")[0]["validation_status"] == "unverified"
     scenarios = reviewed_scenarios(trace, approve(key), "debit")
     assert scenarios[0]["athena_doc_id"] == "101"
 
@@ -123,6 +123,11 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
         def generate(self, prompt):
             self.calls += 1
             assert "Generalized issue" in prompt
+            context = json.loads(prompt.split("\n\nINPUT JSON\n", 1)[1])
+            assert "procedure_application_model" not in context
+            assert "resolution_agent_result" not in context
+            if "scenarios" in context:
+                return json.dumps(judgments(context["scenarios"]))
             return json.dumps(reply)
 
         def get_model_name(self):
@@ -154,7 +159,7 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
         result = run(**kwargs)
         assert len(result.cases) == 2 and result.passed
         assert all(case.details["pam_answer_key"]["path"] == str(generated) for case in result.cases)
-    assert model.calls == 1
+    assert model.calls == 2
 
     trace["raw_events"][0]["actions"]["stateDelta"]["procedure_documents"][0]["content"] += "\nNew guidance."
     saved.write_text(json.dumps(trace))
@@ -163,7 +168,7 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
     assert result.cases[0].status == "pass"
     assert result.cases[1].details["pam_answer_key"]["path"] == str(new_pending)
     assert result.cases[1].status == "pass"
-    assert model.calls == 2
+    assert model.calls == 4
 
 
 def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
@@ -175,6 +180,7 @@ def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
     reply["scenarios"].append({**complete, "id": "S3", "expected_outcome": None})
     reply["scenarios"].append({**complete, "id": "S4", "gaps": ["Bank-error condition cannot be assigned."]})
     key = draft(trace, "debit", lambda _: json.dumps(reply))
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"])))
     scenarios = reviewed_scenarios(trace, key, "debit")
     pam = trace["raw_events"][0]["actions"]["stateDelta"]["procedure_application_model"]
     status, score, _, details = evaluate({"answer": pam, "expected_answer": scenarios}, 0.95)
@@ -184,3 +190,29 @@ def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
     assert "No assigned predicate" in details["scenarios"][1]["reason"]
     assert "usable expected outcome" in details["scenarios"][2]["reason"]
     assert "Bank-error condition" in details["scenarios"][3]["reason"]
+
+
+def judgments(scenarios, **overrides):
+    return {"scenarios": [
+        {"id": row["id"], "checks": dict.fromkeys(JUDGE_CHECKS, "pass") | overrides, "reason": "Test finding"}
+        for row in scenarios
+    ]}
+
+
+@pytest.mark.parametrize(("check", "value", "status"), [
+    ("outcome", "fail", "rejected"),
+    ("mapping", "unclear", "ambiguous"),
+])
+def test_independent_judge_gates_scoring(trace, reply, check, value, status):
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"], **{check: value})))
+    assert reviewed_scenarios(trace, key, "debit")[0]["validation_status"] == status
+    key["scenarios"][0]["description"] = "Modified after validation"
+    with pytest.raises(ConfigError, match="validation is stale"):
+        reviewed_scenarios(trace, key, "debit")
+
+
+def test_wrong_athena_section_rejected(trace, reply):
+    reply["rules"][0]["sources"][0]["section"] = "Invented heading"
+    with pytest.raises(ConfigError, match="could not be found"):
+        draft(trace, "debit", lambda _: json.dumps(reply))

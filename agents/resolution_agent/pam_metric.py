@@ -63,6 +63,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
             if issue.startswith("Missing or unmapped predicate value for ")
         }),
         "scenarios": rows,
+        "validation_counts": dict(Counter(row["validation_status"] for row in rows)),
     }
 
 
@@ -80,13 +81,14 @@ def _evaluate_scenario(paths: list, scenario: dict) -> dict:
         "predicate_mappings": mappings,
         "critical": scenario.get("critical"),
         "validation_status": scenario.get("validation_status"),
+        "key_judgment": scenario.get("key_judgment"),
         "actual_outcome": None,
         "matched_paths": [],
         "unresolved_paths": [],
     }
-    if scenario.get("validation_status") == "unscorable":
+    if scenario.get("validation_status") in {"unscorable", "unmappable", "ambiguous", "rejected", "unverified"}:
         return _verdict(row, "non_evaluable", " ".join(scenario.get("gaps") or ["No scorable Athena outcome."]))
-    if scenario.get("validation_status") not in ("approved", "source_checked"):
+    if scenario.get("validation_status") not in ("approved", "llm_validated"):
         return _verdict(row, "non_evaluable", "Athena rule is pending independent approval.")
     if (
         not all(isinstance(row[key], str) and row[key].strip() for key in ("athena_doc_id", "athena_section"))
@@ -123,7 +125,9 @@ def _evaluate_scenario(paths: list, scenario: dict) -> dict:
     if len(outcomes) > 1:
         row["actual_outcome"] = outcomes
         return _verdict(row, "fail", "Conflicting applicable outcomes.", "conflicting_outcomes")
-    if row["unresolved_paths"]:
+    if any(
+        not outcomes or path.get("outcome") != outcomes[0] for path in row["unresolved_paths"]
+    ):
         return _verdict(row, "non_evaluable", "At least one potentially applicable path could not be evaluated.")
     if not outcomes:
         return _verdict(row, "fail", "No applicable decision path.", "missing_applicable_path")

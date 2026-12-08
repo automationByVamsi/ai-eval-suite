@@ -29,7 +29,9 @@ def _case_header(case: CaseResult, reps: int) -> tuple[str, str]:
     checks = [r for g in groups.values() for r in g]
     color = {PASS: "green", FAIL: "red", ERROR: "orange"}[case.status]
     icon = {PASS: ":material/check_circle:", FAIL: ":material/cancel:", ERROR: ":material/error:"}[case.status]
-    question = ui.short(case.question or case.description or "", 80)
+    question = ui.short(case.description or case.question or "", 80) if any(
+        result.name == "pam_decision_logic_correctness" for result in case.results
+    ) else ui.short(case.question or case.description or "", 80)
     bits = [f":{color}[**{case.status.upper()}**]", f"**{case.case_id}**"]
     if reps > 1:
         bits.append(f"rep {case.rep + 1}")
@@ -179,6 +181,41 @@ def show_debug_tabs(case: CaseResult) -> None:
                  "results": [r.__dict__ for r in case.results]}, expanded=False)
 
 
+def show_pam_case(case: CaseResult, result, key: str) -> None:
+    """Put the scenario verdicts first and load raw diagnostics on demand."""
+    detail = result.details
+    st.markdown("#### M01 · Decision logic correctness")
+    columns = st.columns(4)
+    columns[0].metric("Correctness", f"{result.score:.1%}" if result.score is not None else "—")
+    columns[1].metric("Scored", f"{detail.get('passed', 0) + detail.get('failed', 0)} / {detail.get('planned', 0)}")
+    columns[2].metric("Failed", detail.get("failed", 0))
+    columns[3].metric("Not scored", detail.get("non_evaluable", 0))
+    st.caption(result.reason)
+    rows = detail.get("scenarios") or []
+    if rows:
+        st.dataframe([
+            {
+                "Scenario": row["id"],
+                "Key validation": (row.get("validation_status") or "—").replace("_", " "),
+                "Result": row["status"].replace("_", " "),
+                "Expected": row.get("expected_outcome") or "—",
+                "PAM outcome": " / ".join(row["actual_outcome"]) if isinstance(row.get("actual_outcome"), list)
+                else row.get("actual_outcome") or "—",
+                "Reason": row.get("reason"),
+            }
+            for row in rows
+        ], hide_index=True, width="stretch", column_config={"Reason": st.column_config.TextColumn(width="large")})
+    widget_key = f"pam_{key}_{case.case_id}_{case.rep}"
+    if st.checkbox("Show scenario diagnostics", key=f"{widget_key}_diagnostics") and rows:
+        selected = st.selectbox("Scenario", list(range(len(rows))),
+                                format_func=lambda index: rows[index]["id"], key=f"{widget_key}_scenario")
+        st.json(rows[selected], expanded=False)
+    if st.checkbox("Show saved trace and pipeline details", key=f"{widget_key}_pipeline"):
+        if case.answer:
+            st.code(case.answer[:4000], language="json")
+        show_debug_tabs(case)
+
+
 def show_case_list(r: Run, key: str, status_filter: list | None, search: str) -> None:
     """Draw a run's filtered cases, problems first, one expander each.
     key keeps the page-number box unique when two lists share a page."""
@@ -199,6 +236,10 @@ def show_case_list(r: Run, key: str, status_filter: list | None, search: str) ->
                 html(ui.problem_html(problem))
             if banners := ui.banners_html(case):
                 html(banners)
+            pam = next((result for result in case.results if result.name == "pam_decision_logic_correctness"), None)
+            if pam is not None:
+                show_pam_case(case, pam, key)
+                continue
             left, right = st.columns([1.15, 1], gap="medium")
             show_answer_column(case, left)
             show_results_column(case, right, r.checks)

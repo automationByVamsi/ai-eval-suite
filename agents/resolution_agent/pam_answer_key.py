@@ -15,7 +15,9 @@ from src.utils.adk_trace import state
 from .pam_metric import OUTCOMES
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
+JUDGE_VERSION = 1
+JUDGE_CHECKS = {"relevance", "grounding", "completeness", "mapping", "outcome"}
 
 
 def _text(value):
@@ -69,11 +71,7 @@ def _context(trace):
     return pages, vocabulary, manifest
 
 
-def draft(trace, scope, generate, *, issue=None):
-    """Use CorteX text generation with a strict local validator and a narrow input."""
-    pages, vocabulary, manifest = _context(trace)
-    if not _text(scope):
-        raise ConfigError("A nonempty procedure scope is required.")
+def _source_input(trace, scope, pages, vocabulary, issue):
     if issue is None:
         accepted = state(trace, "accepted_case") or {}
         issues = (accepted.get("envelope") or {}).get("issues") or []
@@ -83,7 +81,15 @@ def draft(trace, scope, generate, *, issue=None):
     if not statements:
         raise ConfigError("No issue statement found. Provide --issue with a generalized issue description.")
 
-    data = {"scope": scope, "issue_statements": statements, "documents": pages, "domain_pack": vocabulary}
+    return {"scope": scope, "issue_statements": statements, "documents": pages, "domain_pack": vocabulary}
+
+
+def draft(trace, scope, generate, *, issue=None):
+    """Use CorteX text generation with a strict local validator and a narrow input."""
+    pages, vocabulary, manifest = _context(trace)
+    if not _text(scope):
+        raise ConfigError("A nonempty procedure scope is required.")
+    data = _source_input(trace, scope, pages, vocabulary, issue)
     prompt = Path(__file__).with_name("pam_rule_extraction.md").read_text(encoding="utf-8")
     try:
         reply = json.loads(generate(prompt + "\n\nINPUT JSON\n" + json.dumps(data, ensure_ascii=False)))
@@ -111,6 +117,38 @@ def draft(trace, scope, generate, *, issue=None):
     }
 
 
+def _read_judgments(payload, scenario_ids):
+    rows = payload.get("scenarios") if isinstance(payload, dict) else None
+    indexed = _index(rows, "judge verdicts")
+    if set(indexed) != set(scenario_ids):
+        raise ConfigError("The PAM key judge must return exactly one verdict per candidate.")
+    for row in indexed.values():
+        checks = row.get("checks")
+        if not _text(row.get("reason")) or not isinstance(checks, dict) or set(checks) != JUDGE_CHECKS or any(
+            value not in ("pass", "fail", "unclear") for value in checks.values()
+        ):
+            raise ConfigError("The PAM key judge returned incomplete or invalid checks.")
+    return indexed
+
+
+def _key_digest(key):
+    return _hash({field: key[field] for field in ("scope", "manifest", "rules", "scenarios")})
+
+
+def judge_key(trace, key, generate, *, issue=None):
+    """Run a separate, source-only model call and bind its verdicts to this key."""
+    pages, vocabulary, _ = _context(trace)
+    source = _source_input(trace, key["scope"], pages, vocabulary, issue)
+    source.update(rules=key["rules"], scenarios=key["scenarios"])
+    prompt = Path(__file__).with_name("pam_key_judge.md").read_text(encoding="utf-8")
+    try:
+        payload = json.loads(generate(prompt + "\n\nINPUT JSON\n" + json.dumps(source, ensure_ascii=False)))
+    except (ValueError, TypeError):
+        raise ConfigError("CorteX did not return valid JSON for PAM key validation.") from None
+    _read_judgments(payload, [row["id"] for row in key["scenarios"]])
+    return {"version": JUDGE_VERSION, "key_digest": _key_digest(key), "scenarios": payload["scenarios"]}
+
+
 class StaleAnswerKey(ConfigError):
     """The reviewed sources differ from those in the current trace."""
 
@@ -136,15 +174,15 @@ def cache_files(trace, scope, folder: Path) -> tuple[Path, Path]:
 def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) -> None:
     from src.clients.cortex_client import deepeval_llm
 
-    model = None
+    models = []
 
     def generate(prompt):
-        nonlocal model
         try:
             model = deepeval_llm()
+            models.append(model.get_model_name())
             return model.generate(prompt)
         except Exception:
-            raise ConfigError("CorteX rule extraction failed. Check the configured model and connection.") from None
+            raise ConfigError("CorteX extraction or key validation failed. Check the configured model and connection.") from None
 
     output.parent.mkdir(parents=True, exist_ok=True)
     lock = output.with_suffix(".lock")
@@ -156,7 +194,10 @@ def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) ->
         if output.exists():
             raise ConfigError(f"Draft already exists at {output}. Reuse it or select a new output path.")
         key = draft(trace, scope, generate, issue=issue)
-        key["model"] = model.get_model_name()
+        if key["scenarios"]:
+            key["judge"] = judge_key(trace, key, generate, issue=issue)
+            key["judge"]["model"] = models[-1]
+        key["model"] = models[0]
         with TemporaryDirectory(dir=output.parent) as temporary:
             candidate = Path(temporary) / output.name
             candidate.write_text(json.dumps(key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -184,6 +225,11 @@ def reviewed_scenarios(trace, key, scope):
         raise ConfigError("PAM answer key requires a positive integer key_version.")
     rules, scenarios = key.get("rules"), key.get("scenarios")
     _validate(rules, scenarios, pages, vocabulary, reviewed=not automated)
+    judgments = {}
+    if automated and (audit := key.get("judge")) is not None:
+        if not isinstance(audit, dict) or audit.get("version") != JUDGE_VERSION or audit.get("key_digest") != _key_digest(key):
+            raise StaleAnswerKey("PAM key validation is stale. Regenerate the key after editing it.")
+        judgments = _read_judgments(audit, [row["id"] for row in scenarios])
     rules_by_id = {rule["id"]: rule for rule in rules}
     result = []
     for scenario in scenarios:
@@ -203,7 +249,18 @@ def reviewed_scenarios(trace, key, scope):
                         isinstance(slot, str) and slot in scenario["predicates"] for slot in slots
                     ):
                         gaps.append(f"No assigned predicate for Athena condition: {condition}")
-            row.update(validation_status="source_checked" if not gaps else "unscorable", gaps=gaps)
+            verdict = judgments.get(scenario["id"])
+            if gaps:
+                status = "unmappable" if scenario["expected_outcome"] is not None else "ambiguous"
+            elif not verdict:
+                status = "unverified"
+                gaps.append("No independent validation verdict for this scenario.")
+            else:
+                checks = verdict["checks"].values()
+                status = "rejected" if "fail" in checks else "ambiguous" if "unclear" in checks else "llm_validated"
+                if status != "llm_validated":
+                    gaps.append(verdict["reason"])
+            row.update(validation_status=status, gaps=gaps, key_judgment=verdict)
             # Generated keys cannot add aliases to the PAM's vocabulary.
             row.pop("predicate_mappings", None)
         result.append(row)
@@ -227,10 +284,22 @@ def _normalize(text):
     return " ".join(text.split())
 
 
+def _section_text(text, section):
+    headings = list(re.finditer(r"(?m)^(#{1,6})[ \t]+(.+?)[ \t]*$", text))
+    if not headings:
+        return _normalize(text) if section.casefold() == "unsectioned" else ""
+    for index, heading in enumerate(headings):
+        if _normalize(heading[2]).casefold() != _normalize(section).casefold():
+            continue
+        end = next((other.start() for other in headings[index + 1:] if len(other[1]) <= len(heading[1])), len(text))
+        return _normalize(text[heading.end():end])
+    return ""
+
+
 def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
     rules_by_id = _index(rules, "rules")
     _index(scenarios, "scenarios")
-    page_text = {page["id"]: _normalize(page["content"]) for page in pages}
+    page_text = {page["id"]: page["content"] for page in pages}
     for rule in rules:
         if not _text(rule.get("description")) or not _text(rule.get("business_outcome")) or not all(
             _strings(rule.get(field)) for field in ("conditions", "exclusions", "exceptions", "dependencies", "gaps")
@@ -245,7 +314,7 @@ def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
             ):
                 raise ConfigError("Each Athena citation needs a document ID, section, and exact passage.")
             source = page_text.get(citation["doc_id"], "")
-            if _normalize(citation["passage"]) not in source:
+            if _normalize(citation["passage"]) not in _section_text(source, citation["section"]):
                 raise ConfigError("An Athena citation passage could not be found in the referenced trace page.")
 
     if reviewed and not scenarios:

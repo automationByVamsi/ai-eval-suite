@@ -36,6 +36,8 @@ def path(outcome="not_upheld", conditions=None, path_id="generated"):
     ([path("upheld")], FAIL, "fail"),
     ([path(), path("upheld", path_id="overlap")], FAIL, "fail"),
     ([path(), path(path_id="same-outcome")], PASS, "pass"),
+    ([path(), path(path_id="unknown-same", conditions=[condition("unknown")])], PASS, "pass"),
+    ([path(), path("upheld", conditions=[condition("unknown")])], ERROR, "non_evaluable"),
     ([path(conditions=[condition(values=["false"])])], FAIL, "fail"),
     ([path(conditions=[condition(), condition("decline_code", "equals", ["59"])])], FAIL, "fail"),
     ([path(conditions=[condition("new_predicate")])], ERROR, "non_evaluable"),

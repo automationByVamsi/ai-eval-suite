@@ -83,11 +83,14 @@ of the trace issue. Omit `OFFLINE=1` to call the agents and draft from the new t
 in the same run.
 
 With `PAM_DRAFT=1` and LLM calls enabled, the suite derives a key only when no
-matching key exists. It saves the key under `outputs/pam-keys/` and scores it in
-the same run. Citation passages, Domain Pack values, and condition assignments are
-checked automatically. Scenarios with missing outcomes or assignments are reported
-as non-evaluable, while scorable scenarios still run. Full coverage remains required
-for a passing verdict.
+matching key exists. It saves the key under `outputs/pam-keys/` and scores eligible scenarios in the same run. A separate CorteX request checks
+relevance, grounding, material conditions, predicate semantics, and the expected
+outcome. Both requests exclude the generated PAM and the actual case outcome.
+The validator also checks citation sections, Domain Pack values, and condition
+assignments in Python. Only scenarios that pass all checks are automatically
+eligible. Rejected, ambiguous, and unmappable scenarios stay visible in the
+coverage report. Full coverage remains required for a passing verdict.
+Human review is optional, and can sample the generated key and judge reasons.
 
 Cases with the same scope, Athena page snapshots, and Domain Pack reuse the cached
 key. A different source snapshot or extraction prompt version requires regeneration.
@@ -124,7 +127,7 @@ root or absolute.
 ```
 
 Run the same offline `pam` suite. It records the chosen key and version in case details
-and uses the source-checked scenarios without a CorteX call. Another case can select the same
+and uses the validated scenarios without a CorteX call. Another case can select the same
 key if its procedure scope, retrieved page set and content, and Domain Pack match. A
 changed page set or pack requires a new extraction. Keep keys containing internal
 page text in your approved workspace. The example `outputs/pam-keys/` is git-ignored.

@@ -12,6 +12,7 @@ For every rule provide these keys:
 - `business_outcome` as a plain-language description. If the source leaves it
   unclear, say so and identify what needs confirmation in `gaps`.
 - `sources` as an array of objects with `doc_id` (string), `section`, and `passage`.
+  Use the exact Markdown section heading, or `Unsectioned` for a page without headings.
   Copy exact contiguous supporting passages. Cite each material condition and
   outcome. Use multiple passages when the rule depends on several pages.
 
