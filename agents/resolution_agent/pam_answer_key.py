@@ -352,7 +352,10 @@ def reviewed_scenarios(trace, key, scope):
         row = {**scenario, "athena_doc_id": source["doc_id"], "athena_section": source["section"]}
         if automated:
             # Rule gaps are context. Scenario gaps and missing assignments determine eligibility.
-            gaps = list(scenario["gaps"])
+            # A condition the rule lists as unexpressed (no Domain Pack predicate) is scored as an
+            # assumption, the same way M02 does, so a known Domain Pack gap does not block scoring.
+            gaps, assumptions = [], []
+            unexpressed = set(rule.get("unexpressed") or [])
             mappings = scenario.get("condition_predicates")
             if scenario["expected_outcome"] is None:
                 gaps.append("Athena does not establish a usable expected outcome.")
@@ -362,9 +365,19 @@ def reviewed_scenarios(trace, key, scope):
                     if not isinstance(slots, list) or not slots or not all(
                         isinstance(slot, str) and slot in scenario["predicates"] for slot in slots
                     ):
-                        gaps.append(f"No assigned predicate for Athena condition: {condition}")
+                        (assumptions if condition in unexpressed else gaps).append(
+                            condition if condition in unexpressed
+                            else f"No assigned predicate for Athena condition: {condition}")
+            if assumptions:
+                notes = list(scenario["gaps"])      # the scenario's notes describe the same missing predicates
+            else:
+                gaps = list(scenario["gaps"]) + gaps
+                notes = []
             verdict = judgments.get(scenario["id"])
-            if gaps:
+            passed = bool(verdict) and all(value == "pass" for value in verdict["checks"].values())
+            if scenario["expected_outcome"] is None and rule.get("outcome", "") is None and passed:
+                status = "athena_undecided"
+            elif gaps:
                 status = "unmappable" if scenario["expected_outcome"] is not None else "ambiguous"
             elif not verdict:
                 status = "unverified"
@@ -374,7 +387,8 @@ def reviewed_scenarios(trace, key, scope):
                 status = "rejected" if "fail" in checks else "ambiguous" if "unclear" in checks else "llm_validated"
                 if status != "llm_validated":
                     gaps.append(verdict["reason"])
-            row.update(validation_status=status, gaps=gaps, key_judgment=verdict)
+            row.update(validation_status=status, gaps=gaps, key_judgment=verdict,
+                       assumptions=assumptions, assumption_notes=notes)
             # Generated keys cannot add aliases to the PAM's vocabulary.
             row.pop("predicate_mappings", None)
         result.append(row)

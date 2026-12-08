@@ -197,3 +197,43 @@ def test_draft_that_stays_incomplete_is_rejected(trace, reply):  # noqa: F811
     with pytest.raises(IncompleteAnswerKey, match="no applicable rule"):
         draft(trace, "debit", lambda prompt: prompts.append(prompt) or json.dumps(reply))
     assert len(prompts) == DRAFT_ATTEMPTS
+
+
+def _scored(trace, key):
+    from agents.resolution_agent.pam_metric import evaluate as m01
+
+    scenarios = reviewed_scenarios(trace, key, "debit")
+    pam = trace["raw_events"][0]["actions"]["stateDelta"]["procedure_application_model"]
+    return scenarios, m01({"answer": pam, "expected_answer": scenarios}, 0.95)
+
+
+def test_case_athena_leaves_undecided_is_not_a_test(trace, reply):  # noqa: F811
+    reply["scenarios"].append({**reply["scenarios"][0], "id": "S2", "rule_id": "R2", "expected_outcome": None,
+                               "predicates": {"third_party": False}, "gaps": ["The page does not decide this."],
+                               "condition_predicates": {"Raised by the customer": ["third_party"]}})
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"])))
+    scenarios, (status, score, reason, details) = _scored(trace, key)
+    assert scenarios[1]["validation_status"] == "athena_undecided"
+    assert (status, score, details["planned"], details["athena_undecided"]) == ("pass", 1.0, 1, 1)
+    assert "leaves undecided" in reason
+
+
+def test_condition_without_predicate_is_scored_as_an_assumption(trace, reply):  # noqa: F811
+    reply["rules"][0]["conditions"].append("No bank error")
+    reply["rules"][0]["unexpressed"] = ["No bank error"]
+    reply["scenarios"][0]["gaps"] = ["The Domain Pack has no bank-error predicate."]
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"])))
+    scenarios, (status, _, reason, details) = _scored(trace, key)
+    assert scenarios[0]["validation_status"] == "llm_validated" and scenarios[0]["assumptions"] == ["No bank error"]
+    assert status == "pass" and details["scored_with_assumptions"] == 1
+    assert "assuming: No bank error" in details["scenarios"][0]["reason"]
+
+
+def test_unexplained_gap_still_blocks_scoring(trace, reply):  # noqa: F811
+    reply["scenarios"][0]["gaps"] = ["Some other material condition cannot be represented."]
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"])))
+    scenarios, (status, *_rest) = _scored(trace, key)
+    assert scenarios[0]["validation_status"] == "unmappable" and status == "error"

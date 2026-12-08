@@ -39,24 +39,33 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     score = passed / evaluable if evaluable else None
     critical_failures = sum(row["critical"] is True and row["status"] == "fail" for row in rows)
     non_evaluable = counts["non_evaluable"]
+    undecided = counts["athena_undecided"]
+    planned = len(rows) - undecided              # cases Athena leaves undecided are not tests
+    assumed = sum(bool(row.get("assumptions")) for row in rows if row["status"] in ("pass", "fail"))
 
     if critical_failures:
         status = FAIL
-    elif non_evaluable:
+    elif non_evaluable or score is None:
         status = ERROR
     else:
         status = PASS if score >= threshold else FAIL
 
     reason = (
         f"{passed} passed, {failed} failed, {non_evaluable} non-evaluable. "
-        f"Coverage {evaluable}/{len(rows)}. Critical failures {critical_failures}."
+        f"Coverage {evaluable}/{planned}. Critical failures {critical_failures}."
     )
+    if undecided:
+        reason += f" {undecided} scenarios Athena leaves undecided are not scored."
+    if assumed:
+        reason += f" {assumed} scored assuming Athena conditions with no Domain Pack predicate."
     return status, score, reason, {
-        "planned": len(rows),
+        "planned": planned,
+        "athena_undecided": undecided,
+        "scored_with_assumptions": assumed,
         "passed": passed,
         "failed": failed,
         "non_evaluable": non_evaluable,
-        "coverage": evaluable / len(rows),
+        "coverage": evaluable / planned if planned else 0.0,
         "critical_failures": critical_failures,
         "conflicting_outcomes": diagnostics["conflicting_outcomes"],
         "missing_applicable_paths": diagnostics["missing_applicable_path"],
@@ -85,10 +94,13 @@ def _evaluate_scenario(paths: list, scenario: dict, definitions: dict | None = N
         "critical": scenario.get("critical"),
         "validation_status": scenario.get("validation_status"),
         "key_judgment": scenario.get("key_judgment"),
+        "assumptions": scenario.get("assumptions") or [],
         "actual_outcome": None,
         "matched_paths": [],
         "unresolved_paths": [],
     }
+    if scenario.get("validation_status") == "athena_undecided":
+        return _verdict(row, "athena_undecided", "Athena leaves this case undecided, so it is not a test.")
     if scenario.get("validation_status") in {"unscorable", "unmappable", "ambiguous", "rejected", "unverified"}:
         return _verdict(row, "non_evaluable", " ".join(scenario.get("gaps") or ["No scorable Athena outcome."]))
     if scenario.get("validation_status") not in ("approved", "llm_validated"):
@@ -139,6 +151,9 @@ def _evaluate_scenario(paths: list, scenario: dict, definitions: dict | None = N
     row["actual_outcome"] = outcomes[0]
     if outcomes[0] != expected:
         return _verdict(row, "fail", "Applicable outcome differs from Athena expectation.")
+    if row["assumptions"]:
+        return _verdict(row, "pass", "Applicable outcome matches Athena expectation, assuming: "
+                        + "; ".join(row["assumptions"]) + " (no Domain Pack predicate).")
     return _verdict(row, "pass", "Applicable outcome matches Athena expectation.")
 
 
