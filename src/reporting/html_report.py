@@ -25,7 +25,7 @@ from src.reporting import dashboard_parts as ui
 from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
-from src.reporting.metric_details import DETAILS_CSS, metric_details_html
+from src.reporting.metric_details import DETAILS_CSS, metric_details_html, pam_setup_html
 from src.reporting.pam_justification import (JUSTIFICATION_CSS, not_run_reason, pam_justification,
                                               pam_justification_html, run_summary_html)
 from src.reporting.summary import summarise, time_split
@@ -251,6 +251,7 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
     if justification := pam_justification_html(case.results):     # PAM case: the verdict first, raw JSON in tabs
         body += _card(justification)
         body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
+        body += _card(pam_setup_html(case.results))
     else:
         body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
     body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)

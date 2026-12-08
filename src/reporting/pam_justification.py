@@ -216,6 +216,25 @@ def _input(slot: str, values: list) -> str:
     return f"{slot_words(slot)}: " + " or ".join(str(v) for v in values)
 
 
+def value_words(value: Any) -> str:
+    """true/"true" -> yes, false -> no, else the value."""
+    text = str(value).lower()
+    return {"true": "yes", "false": "no"}.get(text, str(value))
+
+
+def condition_words(condition: dict) -> str:
+    """{"slot_id": "funds", "operator": "in", "values": [58, 59]} -> "funds: 58 or 59"."""
+    values = " or ".join(value_words(v) for v in condition.get("values") or [])
+    operator = condition.get("operator")
+    sign = {"not_equals": "not ", "not_in": "not ", "greater_than": "more than ", "less_than": "less than "}
+    return f"{slot_words(condition.get('slot_id'))}: {sign.get(operator, '')}{values}"
+
+
+def inputs_words(inputs: dict) -> str:
+    """{"funds": True, "code": 58} -> "funds: yes · code: 58"."""
+    return " · ".join(f"{slot_words(k)}: {value_words(v)}" for k, v in (inputs or {}).items())
+
+
 def outcome_names(value: Any, empty: str = "no outcome", joiner: str = " / ") -> str:
     """Readable outcome names: ["drop_to_bau"] -> "Drop to BAU"."""
     values = value if isinstance(value, list) else [value] if value else []
@@ -312,11 +331,13 @@ def not_run_reason(case: Any) -> str:
 
 JUSTIFICATION_CSS = """
 .pj-head { font-size:14px; font-weight:650; padding:10px 12px; border-radius:8px; margin-bottom:8px; }
-.pj-good { background:#e9f7ef; color:#14532d; } .pj-bad { background:#fdecea; color:#7f1d1d; }
-.pj-warn { background:#fff6e0; color:#7c4a03; }
+.pj-head { color:var(--ink); }
+.pj-good { background:rgba(22,163,74,.14); } .pj-bad { background:rgba(220,38,38,.14); }
+.pj-warn { background:rgba(217,119,6,.16); }
 .pj-list { margin:2px 0 8px 18px; padding:0; font-size:12.8px; line-height:1.55; }
 .pj-list li { margin-bottom:3px; }
-.exec { border-radius:12px; padding:16px 18px; margin:4px 0 14px; border:1px solid var(--border); background:#fff; }
+.exec { border-radius:12px; padding:16px 18px; margin:4px 0 14px; border:1px solid var(--border);
+  background:var(--surface); color:var(--ink); }
 .exec-verdict { font-size:18px; font-weight:700; margin-bottom:4px; }
 .exec-good { border-left:6px solid #16a34a; } .exec-bad { border-left:6px solid #dc2626; }
 .exec-warn { border-left:6px solid #d97706; }
@@ -324,7 +345,7 @@ JUSTIFICATION_CSS = """
 .exec-cols { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
 .exec h4 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-2); margin:6px 0 4px; }
 .exec ul { margin:0 0 0 18px; padding:0; font-size:13px; line-height:1.6; }
-.exec .n { display:inline-block; min-width:22px; font-weight:700; color:#b45309; }
+.exec .n { display:inline-block; min-width:22px; font-weight:700; color:#d97706; }
 @media (max-width:900px) { .exec-cols { grid-template-columns:1fr; } }
 """
 

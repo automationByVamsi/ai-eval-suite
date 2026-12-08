@@ -53,6 +53,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     slots = sorted(domains)
     scope = _scope_inputs([r for r in rules + undecided if r.get("outcome") != "drop_to_bau"], domains)
     counts, examples, groups = Counter(), {}, {}
+    table = []                     # every combination, for the report's full table
     assumed = Counter()
     confirmed_paths = set()
     no_rule = 0
@@ -66,6 +67,9 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         if bucket in (DISAGREE, PAM_MISSING, PAM_CONFLICT) and _gap_question(case, fired_rules, paths, added, domains):
             bucket = PAM_GAP_QUESTION
         counts[bucket] += 1
+        table.append([list(combination), sorted({rule["outcome"] for rule in fired_rules}),
+                      sorted({path["outcome"] for path in fired_paths}),
+                      [str(path.get("path_id")) for path in fired_paths], bucket])
         if bucket == AGREE:
             confirmed_paths.update(str(path.get("path_id")) for path in fired_paths)
         if any(rule.get("unexpressed") for rule in fired_rules) and bucket in (AGREE, *DEFECTS):
@@ -121,7 +125,12 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         "examples": examples,
         "groups": _summarise_groups(groups, domains, scope),
         "scope_inputs": scope,
-        "pam_paths": [{"path_id": str(path.get("path_id")), "outcome": path["outcome"]} for path in paths],
+        "pam_paths": [{"path_id": str(path.get("path_id")), "outcome": path["outcome"],
+                       "conditions": path["conditions"]} for path in paths],
+        "athena_rules": [{"id": rule.get("id"), "outcome": rule.get("outcome"), "when": rule["when"],
+                          "unexpressed": list(rule.get("unexpressed") or []),
+                          "undecided": bool(rule.get("declared_undecided"))} for rule in rules + undecided],
+        "combination_table": {"slots": slots, "rows": table},
         "pam_paths_confirmed": sorted(confirmed_paths),
         "pam_paths_not_confirmed": unconfirmed,
         "condition_comparison": conditions,

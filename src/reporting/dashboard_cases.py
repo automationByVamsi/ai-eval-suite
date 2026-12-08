@@ -11,7 +11,7 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting.dashboard_style import html
 from src.reporting.json_view import json_viewer, parse_json
-from src.reporting.metric_details import DETAILS_CSS, metric_details_html
+from src.reporting.metric_details import DETAILS_CSS, metric_details_html, pam_setup_html
 from src.reporting.pam_justification import JUSTIFICATION_CSS, pam_justification_markdown
 
 PAGE_SIZE = 25          # cases shown per page
@@ -216,6 +216,8 @@ def show_pam_case(case: CaseResult, key: str) -> None:
     results = {result.name: result for result in case.results if result.name in PAM_METRICS}
     if text := pam_justification_markdown(case.results):
         st.markdown(text)
+    if setup := pam_setup_html(case.results):
+        html(f"<style>{DETAILS_CSS}{JUSTIFICATION_CSS}</style>" + setup)
     if "pam_decision_logic_correctness" in results:
         _show_m01(case, results["pam_decision_logic_correctness"], key)
     if "pam_reference_agreement" in results:

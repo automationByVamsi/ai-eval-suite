@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from src.reporting import dashboard_parts as ui
-from src.reporting.pam_justification import id_words, outcome_names, slot_words
+from src.reporting.pam_justification import (condition_words, id_words, inputs_words, outcome_names, slot_words,
+                                              value_words)
 
 RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain",
                "pam_question": "plain"}
@@ -40,18 +41,62 @@ def _scenarios(result: Any, d: dict) -> str:
         (f"{d.get('pam_question', 0)} depend on PAM's own question", "plain"),
         (f"{d.get('scored_with_assumptions', 0)} with assumptions", "plain")] if not text.startswith("0 "))
     rows = "".join(
-        f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b></td>'
-        f'<td>{ui.chip(RESULT_TEXT.get(r["status"], r["status"]), RESULT_KIND.get(r["status"], "plain"))}</td>'
-        f'<td>{ui.esc(outcome_names(r.get("expected_outcome"), "—"))}</td>'
-        f'<td>{ui.esc(outcome_names(r.get("actual_outcome"), "—"))}</td>'
-        f'<td class="mono">{ui.esc(", ".join(str(p["path_id"]) for p in r.get("matched_paths") or []) or "—")}</td>'
-        f'<td class="why">{ui.esc(r.get("reason") or "")}'
-        f'{_small(r.get("description"))}</td></tr>'
+        f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b>{_small(r.get("description"))}</td>'
+        f'<td class="inputs">{ui.esc(inputs_words(r.get("predicates")))}</td>'
+        f'<td><b>{ui.esc(outcome_names(r.get("expected_outcome"), "—"))}</b></td>'
+        f'<td><b>{ui.esc(outcome_names(r.get("actual_outcome"), "—"))}</b>'
+        f'{_small(", ".join(str(p["path_id"]) for p in r.get("matched_paths") or []), mono=True)}</td>'
+        f'<td>{ui.chip(_verdict_text(r), RESULT_KIND.get(r["status"], "plain"))}'
+        f'{_small(r.get("reason") if r["status"] != "pass" or r.get("assumptions") else "")}</td></tr>'
         for r in d["scenarios"])
-    return (f'<div class="md-block"><div class="card-label">{ui.esc(ui.label(result.name))} · evidence'
-            f'<span class="count">{chips}</span></div><div class="grid-wrap scroll-lg"><table class="grid">'
-            '<tr><th>Athena scenario</th><th>Result</th><th>Athena says</th><th>PAM says</th><th>PAM path</th>'
-            f'<th>Why</th></tr>{rows}</table></div></div>')
+    return (f'<div class="md-block"><div class="card-label">Step 3 · Test scenarios we wrote from Athena (M01)'
+            f'<span class="count">{chips}</span></div><div class="caption">Each scenario is a complaint we made up '
+            'from the Athena page, with the outcome Athena gives it. We ran it through the PAM and compared.</div>'
+            '<div class="grid-wrap scroll-lg"><table class="grid"><tr><th>Scenario</th><th>Answers we gave</th>'
+            f'<th>Athena says</th><th>PAM says</th><th>Result</th></tr>{rows}</table></div></div>')
+
+
+def _verdict_text(row: dict) -> str:
+    athena, pam = outcome_names(row.get("expected_outcome"), "—"), outcome_names(row.get("actual_outcome"), "—")
+    return {"pass": f"✓ Both say {athena}", "fail": f"✗ Different: {pam} vs {athena}",
+            "athena_undecided": "Not a test: Athena undecided",
+            "pam_question": "Not a test: depends on the PAM's own question"}.get(row["status"], "Not scored")
+
+
+def pam_setup_html(results: list) -> str:
+    """Steps 1-2 of a PAM case: the PAM the agent built and Athena's rules (the answer key)."""
+    d = next((r.details or {} for r in results if r.name == "pam_reference_agreement"), {})
+    paths, rules = d.get("pam_paths") or [], d.get("athena_rules") or []
+    if not paths and not rules:
+        return ""
+    parts = []
+    if paths:
+        rows = "".join(f'<tr><td class="mono">{ui.esc(p["path_id"])}</td><td>{_when(p.get("conditions"))}</td>'
+                       f'<td class="nowrap"><b>{ui.esc(outcome_names(p.get("outcome")))}</b></td></tr>' for p in paths)
+        parts.append('<div class="card-label">Step 1 · The decision rules the agent built (PAM)</div>'
+                     '<div class="caption">The agent read Athena and wrote these rules. The first one whose '
+                     'conditions all hold gives the outcome.</div><div class="grid-wrap"><table class="grid">'
+                     f'<tr><th>PAM path</th><th>When</th><th>Outcome</th></tr>{rows}</table></div>')
+    if rules:
+        rows = "".join(
+            f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b></td><td>{_when(r.get("when"))}'
+            + "".join(f'<div class="caption">+ assumed: {ui.esc(t)} (the Domain Pack can&#x27;t ask this)</div>'
+                      for t in r.get("unexpressed") or [])
+            + f'</td><td class="nowrap"><b>{ui.esc(_rule_outcome(r))}</b></td></tr>' for r in rules)
+        parts.append('<div class="card-label" style="margin-top:16px">Step 2 · What Athena says (our answer key)'
+                     '</div><div class="caption">Written from the Athena page without seeing the PAM.</div>'
+                     '<div class="grid-wrap"><table class="grid">'
+                     f'<tr><th>Athena rule</th><th>When</th><th>Outcome</th></tr>{rows}</table></div>')
+    return '<div class="md-block">' + "".join(parts) + "</div>"
+
+
+def _rule_outcome(rule: dict) -> str:
+    return "Athena doesn't say" if rule.get("undecided") else outcome_names(rule.get("outcome"))
+
+
+def _when(conditions: Any) -> str:
+    items = [ui.esc(condition_words(c)) for c in conditions or []]
+    return " <b>and</b> ".join(items) or "always"
 
 
 def _sweep(d: dict) -> str:
@@ -62,7 +107,7 @@ def _sweep(d: dict) -> str:
                 if isinstance(coverage, (int, float)) else ""))
     tiles = "".join(f'<span class="tile">{ui.chip(str(counts.get(key, 0)), kind)}<span>{ui.esc(name)}</span></span>'
                     for key, name, kind in BUCKETS if counts.get(key) or key == "agree")
-    parts = [f'<div class="card-label">{ui.esc(ui.label("pam_reference_agreement"))} · evidence<span class="count">'
+    parts = [f'<div class="card-label">Step 4 · Every possible combination of answers (M02)<span class="count">'
              f'{chips}</span></div><div class="tiles">{tiles}</div>']
 
     rows = "".join(
@@ -90,29 +135,7 @@ def _sweep(d: dict) -> str:
         parts.append('<div class="caption">Athena rules left out (no usable outcome or condition): '
                      + ui.esc("; ".join(f"{r['id']}: {r.get('reason') or 'Athena leaves it undecided'}" for r in skipped)) + "</div>")
 
-    for key, name, kind in BUCKETS[1:]:
-        if key == "both_undecided":          # nothing to act on
-            continue
-        examples = (d.get("examples") or {}).get(key)
-        if not examples:
-            continue
-        sentences = "".join(
-            f'<li>{ui.esc(_situation_text(g))} → Athena: <b>{ui.esc(outcome_names(g["athena_outcome"], "undecided"))}'
-            f'</b> · PAM: <b>{ui.esc(outcome_names(g["pam_outcome"], "no decision"))}</b> '
-            f'({g["count"]} situations)</li>'
-            for g in (d.get("groups") or {}).get(key) or [])
-        slots = list(examples[0]["inputs"])
-        head = "".join(f"<th>{ui.esc(slot_words(s))}</th>" for s in slots)
-        body = "".join(
-            f'<tr><td><b>{ui.esc(outcome_names(e.get("athena_outcome"), "—"))}</b></td>'
-            f'<td><b>{ui.esc(outcome_names(e.get("pam_outcome"), "—", " + "))}</b></td>'
-            f'<td class="mono">{ui.esc(", ".join(str(p) for p in e.get("pam_paths") or []) or "—")}</td>'
-            + "".join(f"<td>{ui.esc(_value(e['inputs'].get(s)))}</td>" for s in slots) + "</tr>"
-            for e in examples)
-        parts.append(f'<div class="sub-title">{ui.chip(name, kind)} examples</div>'
-                     + (f'<ul class="pj-list">{sentences}</ul>' if sentences else "") + '<div class="grid-wrap">'
-                     f'<table class="grid compact"><tr><th>Athena</th><th>PAM</th><th>PAM path</th>{head}</tr>'
-                     f'{body}</table></div>')
+    parts.append(_combinations(d))
     return '<div class="md-block">' + "".join(parts) + "</div>"
 
 
@@ -131,8 +154,46 @@ def _list(values: Any, kind: str) -> str:
     return "".join(ui.chip(str(v), f"{kind}-soft" if kind != "muted" else "plain") for v in items) or "—"
 
 
-def _small(text: Any) -> str:
-    return f'<div class="caption">{ui.esc(text)}</div>' if text else ""
+def _small(text: Any, mono: bool = False) -> str:
+    return f'<div class="caption{" mono" * mono}">{ui.esc(text)}</div>' if text else ""
+
+
+COMBINATION_RESULT = {"agree": ("✓ Match", "good-soft"), "disagree": ("✗ Different outcome", "bad-soft"),
+                      "pam_missing": ("✗ No PAM outcome", "bad-soft"), "pam_conflict": ("✗ Two PAM outcomes", "bad-soft"),
+                      "pam_only": ("⚠ Only the PAM decides", "warn-soft"),
+                      "pam_gap_question": ("⚠ Depends on PAM's own question", "warn-soft"),
+                      "reference_conflict": ("⚠ Athena rules overlap", "warn-soft"),
+                      "both_undecided": ("– Neither decides", "plain")}
+
+
+def _combinations(d: dict) -> str:
+    """Every combination as a table: the ones to look at first (open), then all of them (folded)."""
+    table = d.get("combination_table") or {}
+    slots, rows = table.get("slots") or [], table.get("rows") or []
+    if not rows:
+        return ""
+    asked = [c["slot_id"] for r in d.get("athena_rules") or [] for c in r.get("when") or []]
+    order = sorted(range(len(slots)), key=lambda i: asked.index(slots[i]) if slots[i] in asked else len(asked))
+    head = "".join(f"<th>{ui.esc(slot_words(slots[i]))}</th>" for i in order)
+
+    def body(selected: list) -> str:
+        return "".join(
+            f'<tr><td class="num">{i}</td><td>{ui.chip(*COMBINATION_RESULT.get(bucket, (bucket, "plain")))}</td>'
+            f'<td class="nowrap"><b>{ui.esc(outcome_names(athena, "—"))}</b></td>'
+            f'<td class="nowrap"><b>{ui.esc(outcome_names(pam, "—"))}</b>{_small(", ".join(paths), mono=True)}</td>'
+            + "".join(f"<td>{ui.esc(value_words(values[j]))}</td>" for j in order) + "</tr>"
+            for i, (values, athena, pam, paths, bucket) in selected)
+
+    numbered = list(enumerate(rows, 1))
+    flagged = [r for r in numbered if r[1][4] not in ("agree", "both_undecided")]
+    table_head = f'<tr><th>#</th><th>Result</th><th>Athena says</th><th>PAM says</th>{head}</tr>'
+    out = ""
+    if flagged:
+        out += (f'<details open class="combo"><summary>{len(flagged)} combinations to look at</summary>'
+                f'<div class="grid-wrap"><table class="grid compact">{table_head}{body(flagged)}</table></div></details>')
+    out += (f'<details class="combo"><summary>All {len(rows)} combinations</summary><div class="grid-wrap scroll-lg">'
+            f'<table class="grid compact">{table_head}{body(numbered)}</table></div></details>')
+    return out
 
 
 DETAILS_CSS = """
@@ -147,4 +208,7 @@ table.grid.compact td.mono { white-space:normal; min-width:200px; max-width:320p
 .md-block table.grid td { vertical-align:top; }
 .md-block table.grid td.mono { word-break:break-word; max-width:240px; }
 .md-block table.grid td.why { min-width:300px; }
+.md-block table.grid td.inputs { min-width:260px; max-width:420px; font-size:12px; color:var(--ink-2); }
+details.combo { margin:8px 0; } details.combo > summary { cursor:pointer; font-weight:600; font-size:13px; }
+table.grid td.num { color:var(--muted); } table.grid td.nowrap { white-space:nowrap; }
 """
