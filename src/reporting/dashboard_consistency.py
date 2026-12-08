@@ -29,7 +29,7 @@ def _consistency_rule(spec: dict) -> str:
     parts = []
     if spec.get("same"):
         parts.append(f"the {release.field_label(spec['same'])} are the same in every run")
-    names = spec.get("all_pass") or ["every LLM judge"]
+    names = spec.get("all_pass") or ["every evaluation metric"]
     parts.append(f"{', '.join(ui.label(n).lower() for n in names)} passes in every run")
     return "A case is consistent when " + " and ".join(parts) + ". The wording of the answer may differ."
 
@@ -111,7 +111,7 @@ def show_repetition(case: CaseResult) -> None:
                             {"HIGH": "good-soft", "MEDIUM": "warn-soft", "LOW": "bad-soft"}.get(conf, "plain")))
     if case.latency_ms:
         meta.append(ui.chip(f"{case.latency_ms / 1000:.1f}s"))
-    for r in ui.split(case)[0]:                         # LLM judges only
+    for r in ui.split(case)[0]:                         # evaluation metrics only
         if r.score is not None:
             kind = "good-soft" if r.status == PASS else "bad-soft"
             meta.append(ui.chip(f"{ui.label(r.name).lower()} {r.score:.2f}", kind, title=r.reason))

@@ -95,7 +95,7 @@ def test_reference_rules_require_validated_logic(trace, reply, logic, usable):  
     reviewed_scenarios(trace, key, "debit")
     row, undecided = reference_rules(key)["rules"]
     assert row["usable"] is usable and row["when"] == reply["rules"][0]["when"]
-    assert undecided["usable"] is False and undecided["declared_undecided"] is usable
+    assert undecided["usable"] is False and undecided["declared_undecided"] is True   # never depends on the judge
 
 
 @pytest.mark.parametrize("change", [
@@ -237,3 +237,97 @@ def test_unexplained_gap_still_blocks_scoring(trace, reply):  # noqa: F811
     key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"])))
     scenarios, (status, *_rest) = _scored(trace, key)
     assert scenarios[0]["validation_status"] == "unmappable" and status == "error"
+
+
+# --- questions the PAM adds itself (proposed predicates) --------------------------------------------------
+
+ADDED = {"key": "bank_error", "value_type": "boolean", "created_reason": "Athena asks for indications of bank error"}
+
+
+def with_bank_error(*extra_paths):
+    """GOOD, but not upheld also needs no bank error, and a bank error is upheld."""
+    model = json.loads(json.dumps(GOOD))
+    model["proposed_predicates"] = [ADDED]
+    model["decision_paths"][2]["conditions"].append(cond("bank_error", "equals", "false"))
+    model["decision_paths"].append({"path_id": "P5", "outcome": "upheld", "conditions": [
+        cond("third_party", "equals", "false"), cond("code", "in", "58", "59"), cond("funds", "equals", "false"),
+        cond("bank_error", "equals", "true")]})
+    model["decision_paths"] += list(extra_paths)
+    return model
+
+
+def test_added_question_for_an_unexpressed_condition_is_a_finding_not_a_defect():
+    status, score, reason, details = run(with_bank_error())
+    assert status == "pass" and score == 1.0
+    assert details["counts"]["pam_gap_question"] == 2 and details["counts"]["disagree"] == 0
+    assert details["pam_added_questions"][0]["key"] == "bank_error" and "added" in reason
+
+
+def test_added_question_that_creates_an_overlap_is_still_a_defect():
+    overlap = {"path_id": "P6", "outcome": "upheld", "conditions": [cond("third_party", "equals", "true"),
+                                                                    cond("bank_error", "equals", "true")]}
+    status, _, _, details = run(with_bank_error(overlap))
+    assert status == "fail" and details["counts"]["pam_conflict"] > 0
+
+
+def test_m01_explains_outcomes_that_hinge_on_an_added_question():
+    from agents.resolution_agent.pam_metric import evaluate as m01
+
+    base = {"id": "S", "validation_status": "llm_validated", "athena_doc_id": "1", "athena_section": "s",
+            "critical": True, "predicate_mappings": {}}
+    no_funds = {**base, "id": "not_upheld", "expected_outcome": "not_upheld", "assumptions": ["No bank error"],
+                "predicates": {"third_party": False, "code": 58, "funds": False}}
+    third = {**base, "id": "third_party", "expected_outcome": "drop_to_bau", "assumptions": [],
+             "predicates": {"third_party": True, "code": 58, "funds": False}}
+    overlap = {"path_id": "P6", "outcome": "upheld", "conditions": [cond("third_party", "equals", "true"),
+                                                                    cond("bank_error", "equals", "true")]}
+    status, _, reason, details = m01({"answer": with_bank_error(overlap), "expected_answer": [no_funds, third],
+                                      "contexts": DEFINITIONS}, 0.95)
+    rows = {row["id"]: row for row in details["scenarios"]}
+    assert rows["not_upheld"]["status"] == "pam_question" and "bank_error=false → not_upheld" in rows["not_upheld"]["reason"]
+    assert rows["third_party"]["status"] == "fail" and "does not require" in rows["third_party"]["reason"]
+    assert status == "fail" and details["planned"] == 1 and details["pam_question"] == 1
+
+
+# --- undecided cases and stale keys ------------------------------------------------------------------------
+
+def test_undecided_case_is_never_blocked_by_a_judge_objection(trace, reply):  # noqa: F811
+    reply["scenarios"].append({**reply["scenarios"][0], "id": "S2", "rule_id": "R2", "expected_outcome": None,
+                               "predicates": {"third_party": False}, "gaps": ["The page does not decide this."],
+                               "condition_predicates": {"Raised by the customer": ["third_party"]}})
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    verdicts = judgments(key["scenarios"], logic="fail")
+    verdicts["rules"][0]["logic"] = "pass"
+    verdicts["scenarios"][1]["checks"]["outcome"] = "fail"
+    key["judge"] = judge_key(trace, key, lambda _: json.dumps(verdicts))
+    scenarios, (status, *_rest) = _scored(trace, key)
+    assert scenarios[1]["validation_status"] == "athena_undecided" and "Key judge note" in " ".join(scenarios[1]["gaps"])
+    assert status == "pass"
+    undecided = reference_rules(key)["rules"][1]
+    assert undecided["declared_undecided"] is True and "Key judge note" in undecided["reason"]
+
+
+def test_stale_cached_key_is_set_aside_and_redrafted(trace, reply, tmp_path, monkeypatch):  # noqa: F811
+    from agents.resolution_agent import parser
+    from agents.resolution_agent.pam_answer_key import cache_files
+    from src.core import paths
+
+    monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
+    pending, _ = cache_files(trace, "athena-101", tmp_path / "pam-keys")
+    pending.parent.mkdir(parents=True)
+    old = draft(trace, "athena-101", lambda _: json.dumps(reply))
+    old["judge"] = {"version": 0, "key_digest": "old", "scenarios": []}
+    pending.write_text(json.dumps(old))
+
+    def redraft(trace_, output, scope, issue=None):
+        key = draft(trace_, scope, lambda _: json.dumps(reply))
+        key["judge"] = judge_key(trace_, key, lambda _: json.dumps(judgments(key["scenarios"])))
+        output.write_text(json.dumps(key))
+
+    monkeypatch.setattr(parser, "write_draft", redraft)
+    case = {"test_case_id": "TC_001", "input": {"complaint_reference": "x"}}
+    with pytest.raises(ConfigError, match="older version"):
+        parser.parse_for_run(trace, case, metrics=["pam_decision_logic_correctness"], draft_missing=False)
+    fields = parser.parse_for_run(trace, case, metrics=["pam_decision_logic_correctness"], draft_missing=True)
+    assert fields["pam_scenarios"][0]["validation_status"] == "llm_validated"
+    assert len(list(pending.parent.glob("*.stale-*.json"))) == 1

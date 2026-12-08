@@ -205,3 +205,18 @@ Do not use `OFFLINE=1` here: every run would replay the same saved trace. A case
 consistent when M01 and M02 pass in every run. The Consistency tab also reports how much
 the retrieved Athena pages overlap between runs. The review sheet has one row per run,
 with the pages and the PAM decision paths in plain English, for SMEs to mark.
+
+### How M01 and M02 read special cases
+
+Both metrics are plain Python. An LLM is used only to draft and check the answer key.
+
+| Situation | M01 | M02 |
+| --- | --- | --- |
+| Athena leaves a case undecided (key rule or scenario with outcome null) | Not a test, listed as "undecided by Athena" | Counts as covered; a PAM decision there shows as "PAM decides, Athena silent" |
+| An Athena condition has no Domain Pack predicate (`unexpressed`) | Scored, assuming the condition holds; the reason says so | Same |
+| The PAM adds its own question (`proposed_predicates`) for such a condition | "Depends on PAM's own question", with the outcome for each answer; not scored | "Depends on a question the PAM added" when some answer gives Athena's outcome; not a defect |
+| The PAM adds its own question anywhere else, and the outcome changes with it | Fail | Different outcome, missing path or conflicting paths |
+
+The key judge's view of an undecided case is kept as a note and never blocks scoring. A cached
+key made by an older version of the checks is renamed `*.stale-<time>.json` and redrafted when
+`PAM_DRAFT=1`; without it the case reports that the key is out of date.

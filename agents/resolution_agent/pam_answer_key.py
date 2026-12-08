@@ -202,11 +202,11 @@ def reference_rules(key):
         elif automated and (verdicts.get(rule["id"]) or {}).get("logic") != "pass":
             verdict = verdicts.get(rule["id"])
             reason = f"Rule logic not validated: {verdict.get('reason')}" if verdict else "No independent logic verdict."
-        undecided = (
-            reason == "Athena does not establish a usable outcome for this rule."
-            and rule.get("outcome") is None
-            and (not automated or (verdicts.get(rule["id"]) or {}).get("logic") == "pass")
-        )
+        # A rule Athena leaves undecided marks its cases as not testable. The judge's view is kept
+        # as a note: a PAM decision there shows as "PAM decides, Athena silent", never as a pass.
+        undecided = reason == "Athena does not establish a usable outcome for this rule." and rule.get("outcome") is None
+        if undecided and automated and (verdicts.get(rule["id"]) or {}).get("logic") not in (None, "pass"):
+            reason += f" Key judge note: {verdicts[rule['id']].get('reason')}"
         rows.append({
             "id": rule["id"], "outcome": rule.get("outcome"), "when": rule.get("when"),
             "unexpressed": rule.get("unexpressed") or [], "usable": reason is None, "reason": reason,
@@ -374,9 +374,11 @@ def reviewed_scenarios(trace, key, scope):
                 gaps = list(scenario["gaps"]) + gaps
                 notes = []
             verdict = judgments.get(scenario["id"])
-            passed = bool(verdict) and all(value == "pass" for value in verdict["checks"].values())
-            if scenario["expected_outcome"] is None and rule.get("outcome", "") is None and passed:
+            if scenario["expected_outcome"] is None and rule.get("outcome", "") is None:
+                # Not a test in either case. A judge objection stays visible in the reason.
                 status = "athena_undecided"
+                if verdict and any(value != "pass" for value in verdict["checks"].values()):
+                    gaps.append(f"Key judge note: {verdict['reason']}")
             elif gaps:
                 status = "unmappable" if scenario["expected_outcome"] is not None else "ambiguous"
             elif not verdict:

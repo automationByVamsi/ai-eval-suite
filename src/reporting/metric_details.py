@@ -10,9 +10,13 @@ from typing import Any
 
 from src.reporting import dashboard_parts as ui
 
-RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain"}
+RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain",
+               "pam_question": "plain"}
+RESULT_TEXT = {"non_evaluable": "not scored", "athena_undecided": "undecided by Athena",
+               "pam_question": "depends on PAM's own question"}
 BUCKETS = [("agree", "Agree", "good-soft"), ("disagree", "Different outcome", "bad-soft"),
            ("pam_missing", "No PAM path", "bad-soft"), ("pam_conflict", "Conflicting PAM paths", "bad-soft"),
+           ("pam_gap_question", "Depends on a question the PAM added", "warn-soft"),
            ("pam_only", "PAM decides, Athena silent", "warn-soft"),
            ("reference_conflict", "Athena rules overlap", "warn-soft"), ("both_undecided", "Both undecided", "plain")]
 
@@ -32,10 +36,11 @@ def _scenarios(result: Any, d: dict) -> str:
         (f"{d.get('passed', 0)} passed", "good-soft"), (f"{d.get('failed', 0)} failed", "bad-soft"),
         (f"{d.get('non_evaluable', 0)} not scored", "warn-soft"),
         (f"{d.get('athena_undecided', 0)} undecided by Athena", "plain"),
+        (f"{d.get('pam_question', 0)} depend on PAM's own question", "plain"),
         (f"{d.get('scored_with_assumptions', 0)} with assumptions", "plain")] if not text.startswith("0 "))
     rows = "".join(
         f'<tr><td class="mono">{ui.esc(r["id"])}</td>'
-        f'<td>{ui.chip(r["status"].replace("_", " "), RESULT_KIND.get(r["status"], "plain"))}</td>'
+        f'<td>{ui.chip(RESULT_TEXT.get(r["status"], r["status"]), RESULT_KIND.get(r["status"], "plain"))}</td>'
         f'<td>{ui.esc(r.get("expected_outcome") or "—")}</td><td>{ui.esc(_outcome(r.get("actual_outcome")))}</td>'
         f'<td class="mono">{ui.esc(", ".join(str(p["path_id"]) for p in r.get("matched_paths") or []) or "—")}</td>'
         f'<td class="why">{ui.esc(r.get("reason") or "")}'
@@ -69,6 +74,10 @@ def _sweep(d: dict) -> str:
                      '<table class="grid"><tr><th>Athena rule</th><th>Outcome</th><th>Closest PAM path</th>'
                      '<th>Missing in PAM</th><th>Extra in PAM</th><th>No Domain Pack predicate</th></tr>'
                      f'{rows}</table></div>')
+    if added := d.get("pam_added_questions"):
+        parts.append('<div class="sub-title">Questions the PAM added (not in the Domain Pack)</div>' + "".join(
+            f'<div class="caption"><span class="mono">{ui.esc(q["key"])}</span> ({ui.esc(q.get("value_type") or "?")})'
+            f' — {ui.esc(q.get("why") or "")}</div>' for q in added))
     if unconfirmed := d.get("pam_paths_not_confirmed"):
         parts.append(f'<div class="caption">PAM paths no Athena rule confirmed: '
                      f'<span class="mono">{ui.esc(", ".join(unconfirmed))}</span></div>')
@@ -77,19 +86,21 @@ def _sweep(d: dict) -> str:
                      + ui.esc("; ".join(f"{r['id']}: {r['reason']}" for r in skipped)) + "</div>")
 
     for key, name, kind in BUCKETS[1:]:
+        if key == "both_undecided":          # nothing to act on
+            continue
         examples = (d.get("examples") or {}).get(key)
         if not examples:
             continue
         slots = list(examples[0]["inputs"])
         head = "".join(f"<th>{ui.esc(s.replace('_', ' '))}</th>" for s in slots)
         body = "".join(
-            "<tr>" + "".join(f"<td>{ui.esc(_value(e['inputs'].get(s)))}</td>" for s in slots)
-            + f'<td>{ui.esc(", ".join(e.get("athena_outcome") or []) or "—")}</td>'
-            f'<td>{ui.esc(", ".join(e.get("pam_outcome") or []) or "—")}</td>'
-            f'<td class="mono">{ui.esc(", ".join(str(p) for p in e.get("pam_paths") or []) or "—")}</td></tr>'
+            f'<tr><td><b>{ui.esc(", ".join(e.get("athena_outcome") or []) or "—")}</b></td>'
+            f'<td><b>{ui.esc(" + ".join(e.get("pam_outcome") or []) or "—")}</b></td>'
+            f'<td class="mono">{ui.esc(", ".join(str(p) for p in e.get("pam_paths") or []) or "—")}</td>'
+            + "".join(f"<td>{ui.esc(_value(e['inputs'].get(s)))}</td>" for s in slots) + "</tr>"
             for e in examples)
         parts.append(f'<div class="sub-title">{ui.chip(name, kind)} examples</div><div class="grid-wrap">'
-                     f'<table class="grid compact"><tr>{head}<th>Athena</th><th>PAM</th><th>PAM path</th></tr>'
+                     f'<table class="grid compact"><tr><th>Athena</th><th>PAM</th><th>PAM path</th>{head}</tr>'
                      f'{body}</table></div>')
     return '<div class="md-block">' + "".join(parts) + "</div>"
 
@@ -119,6 +130,7 @@ DETAILS_CSS = """
 .tile { display:inline-flex; gap:6px; align-items:center; font-size:12.5px; color:var(--ink-2);
   background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:4px 8px; }
 table.grid.compact td, table.grid.compact th { font-size:12px; padding:4px 8px; white-space:nowrap; }
+table.grid.compact td.mono { white-space:normal; min-width:200px; max-width:320px; }
 .md-block table.grid td { vertical-align:top; }
 .md-block table.grid td.mono { word-break:break-word; max-width:240px; }
 .md-block table.grid td.why { min-width:300px; }

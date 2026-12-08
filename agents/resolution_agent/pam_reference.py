@@ -8,7 +8,7 @@ from typing import Any
 
 from src.core.results import ERROR, FAIL, PASS
 
-from .pam_metric import OUTCOMES
+from .pam_metric import OUTCOMES, predicate_definitions
 
 OPERATORS = {"equals", "not_equals", "in", "not_in", "greater_than", "less_than"}
 MAX_COMBINATIONS = 50_000
@@ -21,6 +21,7 @@ DISAGREE = "disagree"              # different outcome: agent defect
 PAM_MISSING = "pam_missing"        # Athena decides, the PAM has no path: coverage defect
 PAM_CONFLICT = "pam_conflict"      # two PAM paths with different outcomes: exclusivity defect
 PAM_ONLY = "pam_only"              # the PAM decides, Athena does not: needs confirmation
+PAM_GAP_QUESTION = "pam_gap_question"  # differs only because the PAM asks a question Athena needs and the pack lacks
 REFERENCE_CONFLICT = "reference_conflict"  # the reference itself is ambiguous: not scored
 UNDECIDED = "both_undecided"
 DEFECTS = (DISAGREE, PAM_MISSING, PAM_CONFLICT)
@@ -36,6 +37,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         return ERROR, None, "No Athena reference rules for this case. Use a key drafted with prompt version 6.", {}
     if not isinstance(definitions, dict):
         return ERROR, None, "Missing Domain Pack predicate definitions.", {}
+    definitions = predicate_definitions(pam, definitions)
+    added = {key for key, spec in definitions.items() if spec.get("proposed")}
 
     rules = [rule for rule in reference["rules"] if rule.get("usable")]
     undecided = [rule for rule in reference["rules"] if rule.get("declared_undecided")]
@@ -59,6 +62,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         if not fired_rules and not any(_all(rule["when"], case) for rule in undecided):
             no_rule += 1
         bucket = _bucket({rule["outcome"] for rule in fired_rules}, {path["outcome"] for path in fired_paths})
+        if bucket in (DISAGREE, PAM_MISSING, PAM_CONFLICT) and _gap_question(case, fired_rules, paths, added, domains):
+            bucket = PAM_GAP_QUESTION
         counts[bucket] += 1
         if bucket == AGREE:
             confirmed_paths.update(str(path.get("path_id")) for path in fired_paths)
@@ -90,6 +95,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         f"{counts[AGREE]} of {compared} decided input combinations agree with Athena "
         f"({counts[DISAGREE]} different outcome, {counts[PAM_MISSING]} no PAM path, "
         f"{counts[PAM_CONFLICT]} conflicting PAM paths). {counts[PAM_ONLY]} decided by the PAM only. "
+        f"{counts[PAM_GAP_QUESTION]} differ only because the PAM asks a question it added for an Athena condition "
+        f"the Domain Pack cannot express. "
         f"{unexpressed} Athena conditions have no Domain Pack predicate. "
         f"PAM paths not confirmed: {len(unconfirmed)} of {len(paths)}."
     )
@@ -100,7 +107,12 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         "combinations": total,
         "reference_coverage": coverage,
         "inputs": {slot: domains[slot] for slot in slots},
-        "counts": {bucket: counts[bucket] for bucket in (AGREE, *DEFECTS, PAM_ONLY, REFERENCE_CONFLICT, UNDECIDED)},
+        "counts": {bucket: counts[bucket] for bucket in
+                   (AGREE, *DEFECTS, PAM_GAP_QUESTION, PAM_ONLY, REFERENCE_CONFLICT, UNDECIDED)},
+        "pam_added_questions": [
+            {"key": key, "value_type": definitions[key].get("value_type"),
+             "why": definitions[key].get("created_reason") or definitions[key].get("description")}
+            for key in sorted(added)],
         "agreement_assuming_unexpressed_conditions": dict(assumed),
         "examples": examples,
         "pam_paths_confirmed": sorted(confirmed_paths),
@@ -109,6 +121,21 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         "reference_rules": [rule["id"] for rule in rules],
         "skipped_rules": skipped,
     }
+
+
+def _gap_question(case: dict, fired_rules: list, paths: list, added: set, domains: dict) -> bool:
+    """True when Athena's rule has a condition the Domain Pack cannot express, and some answer to a
+    question the PAM added itself makes the PAM reach Athena's outcome. The PAM then models that
+    condition; the reference cannot say which answer applies, so this is a finding, not a defect."""
+    outcomes = {rule["outcome"] for rule in fired_rules}
+    keys = sorted(key for key in added if key in case)
+    if len(outcomes) != 1 or not keys or not any(rule.get("unexpressed") for rule in fired_rules):
+        return False
+    for values in product(*(domains[key] for key in keys)):
+        trial = {**case, **dict(zip(keys, values))}
+        if {path["outcome"] for path in paths if _all(path["conditions"], trial)} == outcomes:
+            return True
+    return False
 
 
 def _bucket(athena: set, pam: set) -> str:

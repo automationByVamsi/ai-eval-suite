@@ -12,6 +12,16 @@ OUTCOMES = {"upheld", "not_upheld", "drop_to_bau"}
 OPERATORS = {"equals", "not_equals", "in", "not_in"}
 MAX_UNKNOWN_BOOLEANS = 8
 MISSING_PREDICATE = "Missing or unmapped predicate value for "
+NOT_TESTS = ("athena_undecided", "pam_question")     # shown in the report, never counted as tests
+
+
+def predicate_definitions(pam: Any, domain: Any) -> dict:
+    """Domain Pack predicates plus the questions the PAM added itself (proposed predicates)."""
+    definitions = dict(domain) if isinstance(domain, dict) else {}
+    for proposed in (pam or {}).get("proposed_predicates") or [] if isinstance(pam, dict) else []:
+        if isinstance(proposed, dict) and isinstance(proposed.get("key"), str) and proposed["key"] not in definitions:
+            definitions[proposed["key"]] = {**proposed, "proposed": True}
+    return definitions
 
 
 def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
@@ -22,6 +32,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     if not isinstance(scenarios, list) or not scenarios:
         return ERROR, None, "No Athena scenarios configured for this case.", {}
 
+    definitions = predicate_definitions(pam, values.get("contexts"))
     rows = []
     seen = set()
     for scenario in scenarios:
@@ -30,7 +41,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         if scenario["id"] in seen:
             return ERROR, None, "Athena scenario IDs must be unique.", {}
         seen.add(scenario["id"])
-        rows.append(_evaluate_scenario(pam["decision_paths"], scenario, values.get("contexts")))
+        rows.append(_evaluate_scenario(pam["decision_paths"], scenario, definitions))
 
     counts = Counter(row["status"] for row in rows)
     diagnostics = Counter(row["diagnostic"] for row in rows)
@@ -40,7 +51,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     critical_failures = sum(row["critical"] is True and row["status"] == "fail" for row in rows)
     non_evaluable = counts["non_evaluable"]
     undecided = counts["athena_undecided"]
-    planned = len(rows) - undecided              # cases Athena leaves undecided are not tests
+    pam_question = counts["pam_question"]
+    planned = len(rows) - undecided - pam_question       # see NOT_TESTS
     assumed = sum(bool(row.get("assumptions")) for row in rows if row["status"] in ("pass", "fail"))
 
     if critical_failures:
@@ -56,11 +68,15 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     )
     if undecided:
         reason += f" {undecided} scenarios Athena leaves undecided are not scored."
+    if pam_question:
+        reason += (f" {pam_question} hinge on a question the PAM added for an Athena condition the Domain Pack "
+                   "cannot express, so they are not scored (M02 compares them).")
     if assumed:
         reason += f" {assumed} scored assuming Athena conditions with no Domain Pack predicate."
     return status, score, reason, {
         "planned": planned,
         "athena_undecided": undecided,
+        "pam_question": pam_question,
         "scored_with_assumptions": assumed,
         "passed": passed,
         "failed": failed,
@@ -178,16 +194,31 @@ def _check_boolean_completions(paths: list, scenario: dict, row: dict, definitio
     keys = sorted(missing)
     outcomes = set()
     matched = set()
+    per_value = []
     for combination in product((False, True), repeat=len(keys)):
         assignments = {**row["predicates"], **dict(zip(keys, combination))}
         result = _evaluate_scenario(paths, {**scenario, "predicates": assignments})
         actual = result["actual_outcome"]
-        if not isinstance(actual, str) or not result["matched_paths"]:
-            return None
-        outcomes.add(actual)
-        if len(outcomes) != 1:
-            return None
+        per_value.append((dict(zip(keys, combination)), actual, [p["path_id"] for p in result["matched_paths"]]))
+        outcomes.add(actual if isinstance(actual, str) and result["matched_paths"] else repr(actual))
         matched.update(str(path["path_id"]) for path in result["matched_paths"])
+    added = [key for key in keys if (definitions.get(key) or {}).get("proposed")]
+    if len(outcomes) != 1 or not all(isinstance(o, str) and o in OUTCOMES for o in outcomes):
+        if not added:
+            return None
+        row["pam_question_outcomes"] = [
+            {"answers": answers, "outcome": actual, "paths": path_ids} for answers, actual, path_ids in per_value]
+        shown = "; ".join(
+            f"{', '.join(f'{k}={str(v).lower()}' for k, v in answers.items())} → "
+            f"{(' + '.join(actual) if isinstance(actual, list) else actual) or 'no path'}"
+            for answers, actual, _ in per_value)
+        if row["assumptions"]:
+            return _verdict(row, "pam_question",
+                            f"The outcome depends on {', '.join(added)}, a question the PAM added for an Athena "
+                            f"condition the Domain Pack cannot express ({'; '.join(row['assumptions'])}): {shown}.")
+        return _verdict(row, "fail",
+                        f"The outcome depends on {', '.join(added)}, a question the PAM added that Athena does not "
+                        f"require for this case: {shown}.", "pam_added_condition")
     outcome = next(iter(outcomes))
     row["actual_outcome"] = outcome
     row["boolean_completion"] = {

@@ -80,10 +80,11 @@ def _header(run: Run, stats: dict) -> str:
         word, kind = "All cases passed", "good"
     judges = ", ".join(run.metrics) if run.metrics else "none"
     checks = "all" if run.checks is None else ("none" if not run.checks else ", ".join(run.checks))
+    checks_note = "" if run.checks == [] else f" · checks: {ui.esc(checks)}"
     return (f'<div class="hero"><div><div class="hero-title">{ui.esc(run.agent.replace("_", " ").title())}</div>'
             f'<div class="hero-sub">{sub}</div></div><div class="verdict"><span class="verdict-word {kind}">'
-            f'{ui.esc(word)}</span><div class="verdict-note">LLM judges: {ui.esc(judges)} · checks: '
-            f'{ui.esc(checks)}</div></div></div>')
+            f'{ui.esc(word)}</span><div class="verdict-note">Evaluation metrics: {ui.esc(judges)}{checks_note}'
+            f'</div></div></div>')
 
 
 def _overview(run: Run, stats: dict, consistency_rows: list[dict]) -> str:
@@ -96,11 +97,11 @@ def _overview(run: Run, stats: dict, consistency_rows: list[dict]) -> str:
     parts = ['<div class="kpis">' + "".join([
         ui.kpi("Cases passing", ui.pct(case_rate), f"{stats['passed']} of {stats['cases']} test cases",
                ui.tone(case_rate)),
-        ui.kpi("LLM judges", ui.pct(stats["judge_rate"]),
+        ui.kpi("Evaluation metrics", ui.pct(stats["judge_rate"]),
                f"{stats['judges'][PASS]}/{judged} verdicts passed{mean}", ui.tone(stats["judge_rate"])),
-        ui.kpi("Deterministic checks", ui.pct(stats["check_rate"]),
-               f"{stats['checks'][PASS]}/{checked} passed · {stats['checks'][SKIP]} skipped",
-               ui.tone(stats["check_rate"])),
+        *([] if run.checks == [] else [ui.kpi("Deterministic checks", ui.pct(stats["check_rate"]),
+                                              f"{stats['checks'][PASS]}/{checked} passed · {stats['checks'][SKIP]} skipped",
+                                              ui.tone(stats["check_rate"]))]),
         ui.kpi("Could not evaluate", str(stats["errors"]), "cases with an error (not counted as fails)",
                "warn" if stats["errors"] else "good"),
         ui.kpi("Latency", latency, f"median · p95 {stats['p95_s']:.1f}s" if stats["p95_s"] else "median", "accent"),
@@ -132,12 +133,15 @@ def _overview(run: Run, stats: dict, consistency_rows: list[dict]) -> str:
                                                       'run.</div>')))
 
     summary = summarise([run])
-    parts.append('<div class="cols2">'
-                 + _card('<div class="card-label">LLM judges<span class="count">pass rate across cases</span></div>'
-                         + ui.scoreboard_html(summary, "judge"))
-                 + _card('<div class="card-label">Deterministic checks<span class="count">pass rate across cases'
-                         '</span></div>' + ui.check_scoreboard_html(summary))
-                 + "</div>")
+    metrics_card = _card('<div class="card-label">Evaluation metrics<span class="count">pass rate across cases'
+                         '</span></div>' + ui.scoreboard_html(summary, "judge"))
+    if run.checks == []:
+        parts.append(metrics_card)
+    else:
+        parts.append('<div class="cols2">' + metrics_card
+                     + _card('<div class="card-label">Deterministic checks<span class="count">pass rate across cases'
+                             '</span></div>' + ui.check_scoreboard_html(summary))
+                     + "</div>")
     parts.append(_needs_attention(run))
     parts.append(_heatmap(run))
     return "".join(parts)
@@ -150,14 +154,15 @@ def _needs_attention(run: Run) -> str:
     attention = [c for c in run.cases if c.status != PASS]
     if not attention:
         return head + '<div class="ok-box">Nothing to look at: every case passed.</div>'
+    show_checks = run.checks != []
     rows = "".join(
         f'<tr><td>{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}</td>'
         f'<td class="mono">{ui.esc(_case_name(c, run.reps))}</td><td>{ui.esc(c.question or "")}</td>'
         f'<td>{ui.esc(ui.first_issue(c))}</td><td>{ui.ran(ui.tally(ui.split(c)[0]))}</td>'
-        f'<td>{ui.ran(ui.tally([r for g in ui.split(c)[1].values() for r in g]))}</td></tr>'
-        for c in attention)
+        + (f'<td>{ui.ran(ui.tally([r for g in ui.split(c)[1].values() for r in g]))}</td>' if show_checks else '')
+        + '</tr>' for c in attention)
     return (head + '<div class="grid-wrap"><table class="grid"><tr><th>Status</th><th>Case</th><th>Question</th>'
-            f'<th>Why</th><th>Judges</th><th>Checks</th></tr>{rows}</table></div>')
+            f'<th>Why</th><th>Metrics passed</th>{"<th>Checks</th>" if show_checks else ""}</tr>{rows}</table></div>')
 
 
 def _heatmap(run: Run) -> str:
@@ -189,7 +194,7 @@ def _heatmap(run: Run) -> str:
     legend = "".join(f'<span class="legend-item"><span class="dot hm {k}"></span>{w}</span>'
                      for w, k in [("pass", "good"), ("fail", "bad"), ("error", "warn"), ("skip", "muted")])
     return ('<div class="section-title">Every case × every result</div><div class="section-note">Columns: could it '
-            'be evaluated, then LLM judges, then checks. Hover a cell for why.</div>'
+            'be evaluated, then evaluation metrics, then checks. Hover a cell for why.</div>'
             f'<div class="legend" style="margin-bottom:8px">{legend}</div>'
             f'<div class="grid-wrap"><table class="heat"><tr><th></th>{head}</tr>{"".join(rows)}</table></div>')
 
@@ -203,7 +208,7 @@ def _cases(run: Run) -> str:
            '<input type="search" placeholder="case id, question or answer text">'
            f'<span class="muted shown">{len(cases)} of {len(cases)} cases</span></div>'
            '<div class="section-note">Problems first. Left: what was asked and answered. '
-           'Right: LLM judges, then deterministic checks.</div>')
+           'Right: evaluation metrics, then deterministic checks.</div>')
     return bar + "".join(_case(c, run, i) for i, c in enumerate(cases)) + \
         '<div class="note none-match" hidden>No case matches the filters.</div>'
 
@@ -281,11 +286,11 @@ def _answer_column(case: CaseResult) -> str:
 
 
 def _results_column(case: CaseResult, run: Run) -> str:
-    """LLM judges, then deterministic checks by group."""
+    """Evaluation metrics, then deterministic checks by group (left out when the suite runs none)."""
     judges, groups = ui.split(case)
     stopped = '<div class="note">Not run: the case stopped before the judges (see the error above).</div>'
     judge_body = "".join(ui.judge_html(r) for r in judges) if judges else \
-        (stopped if case.error else '<div class="note">This suite runs no LLM judges.</div>')
+        (stopped if case.error else '<div class="note">This suite runs no evaluation metrics.</div>')
     checks = [r for g in groups.values() for r in g]
     counts = ui.tally(checks)
     skipped = f" · {counts[SKIP]} skipped" if counts[SKIP] else ""
@@ -296,10 +301,12 @@ def _results_column(case: CaseResult, run: Run) -> str:
     else:
         check_body = ('<div class="note">Not run: the case stopped before the checks (see the error above).</div>'
                       if case.error else '<div class="note">No checks ran for this case.</div>')
-    return (_card(f'<div class="card-label">LLM judges<span class="count">'
-                  f'{ui.ran(ui.tally(judges)) + " passed" if judges else ""}</span></div>{judge_body}')
-            + _card(f'<div class="card-label">Deterministic checks<span class="count">'
-                    f'{ui.ran(counts) + " passed" + skipped if checks else ""}</span></div>{check_body}'))
+    metrics = _card(f'<div class="card-label">Evaluation metrics<span class="count">'
+                    f'{ui.ran(ui.tally(judges)) + " passed" if judges else ""}</span></div>{judge_body}')
+    if run.checks == [] and not checks:
+        return metrics
+    return metrics + _card(f'<div class="card-label">Deterministic checks<span class="count">'
+                           f'{ui.ran(counts) + " passed" + skipped if checks else ""}</span></div>{check_body}')
 
 
 def _debug_tabs(case: CaseResult, index: int) -> str:
@@ -348,7 +355,7 @@ def _consistency(run: Run, consistency_rows: list[dict]) -> str:
     rule = []
     if spec.get("same"):
         rule.append(f"the {release.field_label(spec['same'])} are the same in every run")
-    rule.append(f"{', '.join(ui.label(n).lower() for n in spec.get('all_pass') or ['every LLM judge'])} "
+    rule.append(f"{', '.join(ui.label(n).lower() for n in spec.get('all_pass') or ['every evaluation metric'])} "
                 "passes in every run")
     out = [f'<div class="section-note">Each case was asked {run.reps} times. A case is consistent when '
            f'{" and ".join(rule)}. The wording of the answer may differ.</div>']

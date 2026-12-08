@@ -199,8 +199,8 @@ def show_needs_attention(run: Run) -> None:
     st.dataframe(pd.DataFrame([{
         "status": c.status.upper(), "case": c.case_id + (f" · rep {c.rep + 1}" if run.reps > 1 else ""),
         "question": c.question, "why": ui.first_issue(c),
-        "judges": ui.ran(ui.tally(ui.split(c)[0])),
-        "checks": ui.ran(ui.tally([r for g in ui.split(c)[1].values() for r in g])),
+        "metrics passed": ui.ran(ui.tally(ui.split(c)[0])),
+        **({} if run.checks == [] else {"checks": ui.ran(ui.tally([r for g in ui.split(c)[1].values() for r in g]))}),
     } for c in attention]), hide_index=True, width="stretch",
         column_config={"question": st.column_config.TextColumn(width="large"),
                        "why": st.column_config.TextColumn(width="large")})

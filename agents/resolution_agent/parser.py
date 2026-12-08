@@ -1,6 +1,7 @@
 """Report pipeline failures and load selected PAM answer keys."""
 
 import json
+import time
 from pathlib import Path
 
 from src.core import paths
@@ -76,9 +77,16 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
     pending, reviewed = cache_files(trace, scope, paths.OUTPUTS_DIR / "pam-keys")
     if reviewed.is_file():
         return {**_read_key(trace, reviewed, scope), **warning}
-    if not pending.exists() and draft_missing:
-        write_draft(trace, pending, scope, issue=expected.get("pam_issue"))
     if pending.is_file():
+        try:
+            return {**_read_key(trace, pending, scope), **warning}
+        except StaleAnswerKey:
+            if not draft_missing:
+                raise ConfigError("The cached PAM answer key was made by an older version of the checks. "
+                                  "Run with PAM_DRAFT=1 to redraft it.") from None
+            pending.replace(pending.with_name(f"{pending.stem}.stale-{time.strftime('%Y%m%d%H%M%S')}.json"))
+    if draft_missing:
+        write_draft(trace, pending, scope, issue=expected.get("pam_issue"))
         return {**_read_key(trace, pending, scope), **warning}
     raise ConfigError("No matching PAM answer key. Run with PAM_DRAFT=1 and JUDGES=1 to prepare a draft.")
 
