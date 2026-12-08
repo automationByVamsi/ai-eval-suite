@@ -15,7 +15,7 @@ from src.utils.adk_trace import state
 from .pam_metric import OUTCOMES
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 
 
 def _text(value):
@@ -191,11 +191,12 @@ def reviewed_scenarios(trace, key, scope):
         source = rule["sources"][0]
         row = {**scenario, "athena_doc_id": source["doc_id"], "athena_section": source["section"]}
         if automated:
-            gaps = [*rule["gaps"], *scenario["gaps"]]
+            # Rule gaps are context. Scenario gaps and missing assignments determine eligibility.
+            gaps = list(scenario["gaps"])
             mappings = scenario.get("condition_predicates")
             if scenario["expected_outcome"] is None:
                 gaps.append("Athena does not establish a usable expected outcome.")
-            elif not gaps:
+            else:
                 for condition in (*rule["conditions"], *rule["exclusions"], *rule["exceptions"]):
                     slots = mappings.get(condition) if isinstance(mappings, dict) else None
                     if not isinstance(slots, list) or not slots or not all(

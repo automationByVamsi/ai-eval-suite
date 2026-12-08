@@ -169,13 +169,18 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
 def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
     from agents.resolution_agent.pam_metric import evaluate
 
+    reply["rules"][0]["gaps"] = ["Unrelated branch needs additional guidance."]
     complete = reply["scenarios"][0]
     reply["scenarios"].append({**complete, "id": "S2", "condition_predicates": {}})
     reply["scenarios"].append({**complete, "id": "S3", "expected_outcome": None})
+    reply["scenarios"].append({**complete, "id": "S4", "gaps": ["Bank-error condition cannot be assigned."]})
     key = draft(trace, "debit", lambda _: json.dumps(reply))
     scenarios = reviewed_scenarios(trace, key, "debit")
     pam = trace["raw_events"][0]["actions"]["stateDelta"]["procedure_application_model"]
     status, score, _, details = evaluate({"answer": pam, "expected_answer": scenarios}, 0.95)
-    assert status == "error" and score == 1.0 and details["non_evaluable"] == 2
+    assert status == "error" and score == 1.0 and details["non_evaluable"] == 3
+    assert details["scenarios"][0]["status"] == "pass"
+    assert all("Unrelated branch" not in row["reason"] for row in details["scenarios"])
     assert "No assigned predicate" in details["scenarios"][1]["reason"]
     assert "usable expected outcome" in details["scenarios"][2]["reason"]
+    assert "Bank-error condition" in details["scenarios"][3]["reason"]

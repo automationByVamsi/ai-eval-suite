@@ -20,6 +20,13 @@ as a proposed boolean, `predicates` as an object keyed by defined Domain Pack
 predicates with correctly typed scalar values, `expected_outcome` as a permitted
 outcome code or null, and `gaps` as an array of strings. Include applicable positive,
 negative, boundary, exclusion, and exception scenarios. Use hypothetical conditions.
+Use separate rule IDs for distinct branches, especially explicit referrals and
+handoffs. For a routing rule, cite the passage that establishes the trigger and
+destination and map it to a Domain Pack outcome only if the definition covers that
+handoff. In particular, use `drop_to_bau` for an explicit exit from this treatment
+strategy when its definition covers cases the strategy cannot resolve. Do not use
+it merely because a scenario needs more investigation within the same strategy.
+
 For each scenario with a proposed outcome, provide `condition_predicates`, an
 object whose keys are the exact strings in the linked rule's `conditions`,
 `exclusions`, and `exceptions`, and whose values are arrays of assigned Domain
@@ -27,9 +34,13 @@ Pack predicate names that represent each clause for this scenario. List distinct
 material conditions separately. In particular, absence of service-related issues
 does not establish absence of bank error. Do not hide a condition in prose if
 there is no slot to represent it.
-If you cannot represent a material condition, record it in `gaps` and retain the
-condition in the rule. If an outcome cannot be established or mapped reliably, use
-null and record why. A procedural handoff does not by itself establish an outcome code.
+If you cannot represent a material condition, retain the condition in the rule
+and record the gap on each affected scenario. Put a gap on a scenario only if it
+could change that scenario's expected outcome. Keep unrelated rule-level concerns
+in the rule's `gaps`. Distinguish investigative steps from decision conditions:
+include a later payment attempt as a condition only if Athena makes the outcome
+depend on it. If an outcome cannot be established or mapped reliably, use null
+and record why.
 
 Do not infer the opposite outcome of a conditional rule. Do not add facts about an
 individual complaint, approve scenarios, or propose mappings to generated PAM
