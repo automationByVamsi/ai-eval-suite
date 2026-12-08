@@ -216,3 +216,33 @@ def test_wrong_athena_section_rejected(trace, reply):
     reply["rules"][0]["sources"][0]["section"] = "Invented heading"
     with pytest.raises(ConfigError, match="could not be found"):
         draft(trace, "debit", lambda _: json.dumps(reply))
+
+
+def test_generated_key_retries_invalid_citation_once(trace, reply, tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    from agents.resolution_agent.pam_answer_key import write_draft
+
+    invalid = deepcopy(reply)
+    invalid["rules"][0]["sources"][0]["section"] = "Wrong heading"
+    calls = []
+
+    class Model:
+        def generate(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                return json.dumps(invalid)
+            if len(calls) == 2:
+                assert "CITATION CORRECTION" in prompt
+                assert "Wrong heading" in prompt
+                return json.dumps(reply)
+            return json.dumps(judgments(reply["scenarios"]))
+
+        def get_model_name(self):
+            return "mock"
+
+    monkeypatch.setattr("src.clients.cortex_client.deepeval_llm", Model)
+    output = tmp_path / "key.json"
+    write_draft(trace, output, "debit")
+    assert len(calls) == 3
+    assert reviewed_scenarios(trace, json.loads(output.read_text()), "debit")[0]["validation_status"] == "llm_validated"

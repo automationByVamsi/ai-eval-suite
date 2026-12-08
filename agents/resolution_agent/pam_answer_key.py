@@ -153,6 +153,10 @@ class StaleAnswerKey(ConfigError):
     """The reviewed sources differ from those in the current trace."""
 
 
+class InvalidCitation(ConfigError):
+    """A generated citation does not match the saved Athena documents."""
+
+
 def save_draft(trace_path: Path, output: Path, scope: str, *, issue: str | None = None) -> None:
     from src.core.env import load_agent_env
 
@@ -193,7 +197,17 @@ def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) ->
     try:
         if output.exists():
             raise ConfigError(f"Draft already exists at {output}. Reuse it or select a new output path.")
-        key = draft(trace, scope, generate, issue=issue)
+        try:
+            key = draft(trace, scope, generate, issue=issue)
+        except InvalidCitation as error:
+            def regenerate(prompt):
+                return generate(
+                    f"{prompt}\n\nCITATION CORRECTION\n{error}\n"
+                    "Return the full JSON again. Copy the quote verbatim from the named section "
+                    "or omit the rule if the source does not support it."
+                )
+
+            key = draft(trace, scope, regenerate, issue=issue)
         if key["scenarios"]:
             key["judge"] = judge_key(trace, key, generate, issue=issue)
             key["judge"]["model"] = models[-1]
@@ -284,16 +298,17 @@ def _normalize(text):
     return " ".join(text.split())
 
 
-def _section_text(text, section):
+def _section_texts(text, section):
     headings = list(re.finditer(r"(?m)^(#{1,6})[ \t]+(.+?)[ \t]*$", text))
     if not headings:
-        return _normalize(text) if section.casefold() == "unsectioned" else ""
+        if section.casefold() == "unsectioned":
+            yield _normalize(text)
+        return
     for index, heading in enumerate(headings):
         if _normalize(heading[2]).casefold() != _normalize(section).casefold():
             continue
         end = next((other.start() for other in headings[index + 1:] if len(other[1]) <= len(heading[1])), len(text))
-        return _normalize(text[heading.end():end])
-    return ""
+        yield _normalize(text[heading.end():end])
 
 
 def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
@@ -313,9 +328,13 @@ def _validate(rules, scenarios, pages, vocabulary, *, reviewed):
                 _text(citation.get(field)) for field in ("doc_id", "section", "passage")
             ):
                 raise ConfigError("Each Athena citation needs a document ID, section, and exact passage.")
-            source = page_text.get(citation["doc_id"], "")
-            if _normalize(citation["passage"]) not in _section_text(source, citation["section"]):
-                raise ConfigError("An Athena citation passage could not be found in the referenced trace page.")
+            doc_id, section = citation["doc_id"], citation["section"]
+            source = page_text.get(doc_id, "")
+            if not any(_normalize(citation["passage"]) in text for text in _section_texts(source, section)):
+                raise InvalidCitation(
+                    f"Athena citation passage could not be found for rule {rule['id']!r}, "
+                    f"document {doc_id!r}, section {section!r}."
+                )
 
     if reviewed and not scenarios:
         raise ConfigError("The reviewed PAM answer key needs at least one approved scenario.")
