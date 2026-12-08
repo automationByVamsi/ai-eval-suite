@@ -211,3 +211,44 @@ def test_an_agent_sub_folder_is_its_own_agent(temp_agents, outputs):
     assert "parent_agent/part" in list_agents()
     run = run_suite("parent_agent/part", "sanity", judges=False)
     assert run.run_id.endswith("_parent_agent.part_sanity")
+
+
+def test_resolution_agent_saves_separate_trace_files(tmp_path, monkeypatch):
+    from agents.resolution_agent import client
+    from src.core import paths
+    from src.runners import suite_runner
+
+    handoff = {"source": "fixture", "case_id": "TEST-1", "records": {}, "analysis": {}}
+    workflow = {"raw_events": [{"actions": {"stateDelta": {"resolution_input": handoff}}}]}
+    result = {"decision": "fixture"}
+    events = [{"actions": {"stateDelta": {"resolution_agent_result": result}}}]
+    resolution = {"agentOutput": "", "raw_events": events, "sessionId": "fixture", "latency_ms": 1}
+    exported = []
+
+    def call_adk(settings, message):
+        if settings["app_name"] == "resolution":
+            assert json.loads(message) == {"schema_version": 1, **handoff}
+            return resolution
+        return workflow
+
+    load_module = suite_runner._load_agent_module
+    monkeypatch.setattr(suite_runner, "_load_agent_module",
+                        lambda agent, name: client if name == "client.py" else load_module(agent, name))
+    monkeypatch.setattr(client, "call_adk", call_adk)
+    monkeypatch.setattr(client, "save_case_input", lambda trace, *_: exported.append(trace["resolution_input"]))
+    monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
+    monkeypatch.setenv("RESOLUTION_AGENT_BASE_URL", "https://adk.test")
+    monkeypatch.setattr(suite_runner, "load_cases", lambda *_: [
+        {"test_case_id": "TC_001", "input": {"complaint_reference": "TEST-1"}},
+    ])
+
+    run = run_suite("resolution_agent", "sanity", judges=False)
+    assert run.passed, run.cases[0].error
+    primary = json.loads(Path(run.cases[0].trace).read_text())
+    assert primary == {**resolution, "agentOutput": json.dumps(result)}
+    folder = run.folder / "traces"
+    assert json.loads((folder / "TC_001__rep1.json").read_text()) == primary
+    assert json.loads((folder / "complaints_workflow/TC_001__rep1.json").read_text()) == workflow
+    payload = {"schema_version": 1, **handoff}
+    assert json.loads((folder / "resolution_input/TC_001__rep1.json").read_text()) == payload
+    assert exported == [payload]

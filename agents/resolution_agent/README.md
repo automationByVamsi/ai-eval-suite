@@ -20,18 +20,26 @@ state deltas.
    make run AGENT=resolution_agent SUITE=sanity JUDGES=0
    ```
 
-The JSON at `outputs/traces/resolution_agent/sanity/TC_001.json` contains the complete CW event
-array under `complaints_workflow.raw_events` and the complete standalone RA event array under
-`raw_events`. The runner keeps a copy in `outputs/runs/<run_id>/traces/TC_001__rep1.json`.
-If the workflow responds and the Resolution Agent call fails, the trace retains the workflow
-response and records the failure. Use `OFFLINE=1` to replay a saved trace.
+The JSON at `outputs/traces/resolution_agent/sanity/TC_001.json` uses the Knowledge Agent
+trace format. It contains `agentOutput`, `sessionId`, `latency_ms`, and the standalone
+Resolution Agent `raw_events`. A failed run can also carry a `pipeline_error`.
+
+The run folder `outputs/runs/<run_id>/traces/` keeps:
+
+| File | Content |
+| --- | --- |
+| `TC_001__rep1.json` | Copy of the standalone Resolution Agent trace |
+| `complaints_workflow/TC_001__rep1.json` | Complaints Workflow response when the workflow responded |
+| `resolution_input/TC_001__rep1.json` | Exact payload sent to the standalone agent |
+
+Use `OFFLINE=1` to replay the primary trace. Older combined traces also work.
 
 ## Edit and replay a standalone request
 
 Each live sanity run that extracts a complete handoff saves a ready-to-run test case in
 `agents/resolution_agent/Resolution Agent Case Input/`. The case's `input.resolution_input`
-contains the full JSON object sent to the standalone agent. It is also available as
-`resolution_input` in the saved trace. The case folder is git-ignored because the files can
+contains the full JSON object sent to the standalone agent. It is also available in the
+run's `traces/resolution_input/` folder. The case folder is git-ignored because the files can
 contain complaint data.
 
 Copy a generated case in that folder, give the copy a unique `test_case_id`, and edit values under

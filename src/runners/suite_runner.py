@@ -128,10 +128,15 @@ def get_trace(ctx: SuiteContext, case: dict[str, Any], rep: int) -> dict[str, An
             return _saved_trace(latest)
         call = ctx.client.call_agent if ctx.client else call_agent
         trace = call(ctx.agent.connection, _message(ctx.agent, case))
-        _save_trace(trace, latest, rep_file)
+        primary, companions = trace, {}
+        if ctx.client and hasattr(ctx.client, "split_trace"):
+            primary, companions = ctx.client.split_trace(trace)
+        _save_trace(primary, latest, rep_file)
+        for name, payload in companions.items():
+            _write_trace(payload, rep_file.parent / name / rep_file.name)
         if ctx.client and hasattr(ctx.client, "save_case_input"):
             ctx.client.save_case_input(trace, ctx.run.run_id, rep_file.stem)
-        return trace
+        return primary
     except Exception as exc:  # noqa: BLE001 — an unreachable agent is an ERROR, not a skip
         if case.get("expected", {}).get("expected_error") and not ctx.offline:
             # The case expects an error: the error is the answer, checked by the expected_errors checks.
@@ -295,10 +300,15 @@ def _saved_trace(latest: Path) -> dict[str, Any]:
 
 def _save_trace(trace: dict[str, Any], latest: Path, run_copy: Path) -> None:
     """Write the trace as the case's latest trace and keep a copy with this run."""
-    latest.parent.mkdir(parents=True, exist_ok=True)
-    latest.write_text(json.dumps(trace, indent=2, default=str))
+    _write_trace(trace, latest)
     run_copy.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(latest, run_copy)
+
+
+def _write_trace(trace: dict[str, Any], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as file:
+        json.dump(trace, file, indent=2, default=str)
 
 
 def _load_agent_module(agent: Agent, filename: str) -> ModuleType | None:

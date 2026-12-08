@@ -65,6 +65,13 @@ def _run_resolution(settings: dict[str, Any], payload: dict[str, Any], trace: di
     return trace
 
 
+def split_trace(trace: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Keep the replay trace focused on the standalone response."""
+    primary = dict(trace)
+    companions = {name: primary.pop(name) for name in ("complaints_workflow", "resolution_input") if name in primary}
+    return primary, companions
+
+
 def save_case_input(trace: dict[str, Any], run_id: str, case_rep: str) -> None:
     payload = trace.get("resolution_input")
     if "complaints_workflow" not in trace or payload is None:
