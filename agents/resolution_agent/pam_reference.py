@@ -51,6 +51,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         return ERROR, None, problem, {"skipped_rules": skipped}
 
     slots = sorted(domains)
+    scope = _scope_inputs([r for r in rules + undecided if r.get("outcome") != "drop_to_bau"], domains)
     counts, examples, groups = Counter(), {}, {}
     assumed = Counter()
     confirmed_paths = set()
@@ -93,15 +94,16 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         status = ERROR
     else:
         status = PASS if score >= threshold else FAIL
-    reason = (
-        f"{counts[AGREE]} of {compared} decided input combinations agree with Athena "
-        f"({counts[DISAGREE]} different outcome, {counts[PAM_MISSING]} no PAM path, "
-        f"{counts[PAM_CONFLICT]} conflicting PAM paths). {counts[PAM_ONLY]} decided by the PAM only. "
-        f"{counts[PAM_GAP_QUESTION]} differ only because the PAM asks a question it added for an Athena condition "
-        f"the Domain Pack cannot express. "
-        f"{unexpressed} Athena conditions have no Domain Pack predicate. "
-        f"PAM paths not confirmed: {len(unconfirmed)} of {len(paths)}."
-    )
+    reason = " ".join(part for part in [
+        f"{counts[AGREE]} of {compared} situations Athena decides get the same outcome from the PAM.",
+        f"{counts[DISAGREE]} get a different outcome." if counts[DISAGREE] else "",
+        f"{counts[PAM_MISSING]} get no PAM outcome." if counts[PAM_MISSING] else "",
+        f"{counts[PAM_CONFLICT]} get two conflicting PAM outcomes." if counts[PAM_CONFLICT] else "",
+        f"{counts[PAM_ONLY]} decided by the PAM where Athena is silent." if counts[PAM_ONLY] else "",
+        (f"{counts[PAM_GAP_QUESTION]} depend on a question the PAM added (not scored)."
+         if counts[PAM_GAP_QUESTION] else ""),
+        f"{unexpressed} Athena condition(s) the Domain Pack can't ask." if unexpressed else "",
+    ] if part)
     if coverage < MIN_COVERAGE:
         reason = (f"Not scored: the Athena rules cover only {total - no_rule} of {total} input combinations "
                   f"(needs {MIN_COVERAGE:.0%}). The answer key is incomplete. " + reason)
@@ -117,7 +119,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
             for key in sorted(added)],
         "agreement_assuming_unexpressed_conditions": dict(assumed),
         "examples": examples,
-        "groups": _summarise_groups(groups, domains),
+        "groups": _summarise_groups(groups, domains, scope),
+        "scope_inputs": scope,
         "pam_paths": [{"path_id": str(path.get("path_id")), "outcome": path["outcome"]} for path in paths],
         "pam_paths_confirmed": sorted(confirmed_paths),
         "pam_paths_not_confirmed": unconfirmed,
@@ -139,7 +142,20 @@ def _add_to_group(groups: dict, bucket: str, case: dict, fired_rules: list, fire
     group["pam_slots"].update(c["slot_id"] for path in fired_paths for c in path["conditions"])
 
 
-def _summarise_groups(groups: dict, domains: dict) -> dict:
+def _scope_inputs(rules: list, domains: dict) -> dict:
+    """Inputs every in-scope Athena rule (any outcome but Drop to BAU) fixes to the same values, e.g. debit card: yes.
+    They describe a normal in-scope complaint, so situations leave them out."""
+    scope = {}
+    for slot, domain in domains.items():
+        allowed = [[v for v in domain if _all([c for c in rule["when"] if c["slot_id"] == slot], {slot: v})]
+                   for rule in rules if any(c["slot_id"] == slot for c in rule["when"])]
+        if rules and len(allowed) == len(rules) and all(a == allowed[0] for a in allowed) \
+                and len(allowed[0]) < len(domain):
+            scope[slot] = allowed[0]
+    return scope
+
+
+def _summarise_groups(groups: dict, domains: dict, scope: dict | None = None) -> dict:
     """Per bucket: how many combinations, the inputs they share, and which inputs only one side checks."""
     out: dict = {}
     for (bucket, athena, pam, paths), group in groups.items():
@@ -149,7 +165,8 @@ def _summarise_groups(groups: dict, domains: dict) -> dict:
             "pam_outcome": list(pam),
             "pam_paths": list(paths),
             "athena_rules": sorted(group["rules"]),
-            "situation": _shared_inputs(group["cases"], domains),
+            "situation": {slot: values for slot, values in _shared_inputs(group["cases"], domains).items()
+                          if (scope or {}).get(slot) != values},
             "athena_checks_pam_doesnt": sorted(group["athena_slots"] - group["pam_slots"]) if pam else [],
             "pam_checks_athena_doesnt": sorted(group["pam_slots"] - group["athena_slots"]) if athena else [],
         })

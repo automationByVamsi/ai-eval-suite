@@ -1,10 +1,11 @@
 """
 Plain-English justification for a PAM case, built from fixed sentence templates (no LLM).
 It reads the M01 (scenarios) and M02 (input sweep) details and says, in order:
-  1. the verdict and the main reason,
+  1. the verdict in one line,
   2. where the PAM contradicts Athena (fails the case),
   3. what the PAM does that Athena does not support (needs SME confirmation, shown even on a pass),
   4. notes: assumptions and what could not be tested.
+Each finding has a full text (for the case) and a short text (for the run summary).
 """
 
 from __future__ import annotations
@@ -15,37 +16,55 @@ from src.core.results import ERROR, FAIL, PASS
 from src.reporting import dashboard_parts as ui
 
 M01, M02 = "pam_decision_logic_correctness", "pam_reference_agreement"
+PAM_METRICS = (M01, M02)
 OUTCOME_NAMES = {"upheld": "Upheld", "not_upheld": "Not upheld", "drop_to_bau": "Drop to BAU"}
+ACRONYMS = {"cpa": "CPA", "bau": "BAU", "pam": "PAM", "pwal": "PWAL", "atm": "ATM", "id": "ID"}
+SECTIONS = [("contradictions", "❌ Contradicts Athena"),
+            ("not_supported", "⚠️ Not supported by Athena: needs SME confirmation"),
+            ("notes", "Notes")]
 
 
 def pam_justification(results: list) -> dict | None:
     """The justification for one case, or None when the case has no PAM metric."""
-    by_name = {r.name: r for r in results if r.name in (M01, M02)}
+    by_name = {r.name: r for r in results if r.name in PAM_METRICS}
     if not by_name:
         return None
-    m01 = by_name.get(M01)
     m02 = by_name.get(M02)
-    d1 = (m01.details or {}) if m01 else {}
+    d1 = (by_name[M01].details or {}) if M01 in by_name else {}
     d2 = (m02.details or {}) if m02 else {}
 
-    contradictions = _contradictions(d1, d2)
+    contradictions, not_supported = _contradictions(d1, d2), _not_supported(d2)
     statuses = [r.status for r in by_name.values()]
+    counts = d2.get("counts") or {}
+    decided = sum(counts.get(k, 0) for k in ("agree", "disagree", "pam_missing", "pam_conflict"))
+    wrong = decided - counts.get("agree", 0)
     if FAIL in statuses:
         status = FAIL
-        first = contradictions[0] if contradictions else _failed_reason(by_name.values())
-        headline = f"❌ FAIL: {_lower_first(first)}"
-        if len(contradictions) > 1:
-            headline += f" (+{len(contradictions) - 1} more below)"
+        if decided and wrong:
+            headline = f"❌ FAIL: the PAM contradicts Athena in {wrong} of {decided} situations."
+        elif d1.get("failed"):
+            headline = f"❌ FAIL: {d1['failed']} of {d1.get('planned', 0)} Athena scenarios get a different outcome."
+        else:
+            headline = f"❌ FAIL: {_failed_reason(by_name.values())}"
+        summary = contradictions[0]["short"] if contradictions else headline.removeprefix("❌ FAIL: ")
     elif PASS in statuses:
         status = PASS
-        where = "every situation Athena decides" if m02 and m02.status == PASS else "every test scenario"
+        where = (f"all {decided} situations Athena decides" if decided and m02 and m02.status == PASS
+                 else "every Athena scenario")
         headline = f"✅ PASS: the PAM matches Athena in {where}."
+        summary = "Matches Athena."
     else:
         status = ERROR
-        reason = next((r.reason for r in by_name.values() if r.reason), "the metrics could not run.")
-        headline = f"⚠️ NOT SCORED: {reason}"
-    return {"status": status, "headline": headline, "contradictions": contradictions,
-            "not_supported": _not_supported(d2), "notes": _notes(d1, d2)}
+        summary = next((r.reason for r in by_name.values() if r.reason), "the metrics could not run.")
+        headline = f"⚠️ NOT SCORED: {summary}"
+    if not_supported and status != ERROR:
+        n = len(not_supported)
+        headline += f" {n} point{'s' * (n > 1)} need{'s' * (n == 1)} SME confirmation."
+    return {"status": status, "headline": headline, "summary": summary,
+            "contradictions": [c["text"] for c in contradictions],
+            "not_supported": [n["text"] for n in not_supported],
+            "sme_points": [n["short"] for n in not_supported],
+            "notes": _notes(d1, d2)}
 
 
 def pam_justification_html(results: list) -> str:
@@ -55,12 +74,10 @@ def pam_justification_html(results: list) -> str:
         return ""
     kind = {PASS: "good", FAIL: "bad"}.get(j["status"], "warn")
     parts = [f'<div class="pj-head pj-{kind}">{_html(j["headline"])}</div>']
-    for title, items in [("❌ Contradicts Athena", j["contradictions"]),
-                         ("⚠️ Not supported by Athena: needs SME confirmation", j["not_supported"]),
-                         ("Notes", j["notes"])]:
-        if items:
+    for key, title in SECTIONS:
+        if j[key]:
             parts.append(f'<div class="sub-title">{ui.esc(title)}</div><ul class="pj-list">'
-                         + "".join(f"<li>{_html(item)}</li>" for item in items) + "</ul>")
+                         + "".join(f"<li>{_html(item)}</li>" for item in j[key]) + "</ul>")
     return '<div class="md-block pj">' + "".join(parts) + "</div>"
 
 
@@ -70,37 +87,40 @@ def pam_justification_markdown(results: list) -> str:
     if not j:
         return ""
     lines = [f"**{j['headline']}**"]
-    for title, items in [("❌ Contradicts Athena", j["contradictions"]),
-                         ("⚠️ Not supported by Athena: needs SME confirmation", j["not_supported"]),
-                         ("Notes", j["notes"])]:
-        if items:
-            lines += ["", f"**{title}**"] + [f"- {item}" for item in items]
+    for key, title in SECTIONS:
+        if j[key]:
+            lines += ["", f"**{title}**"] + [f"- {item}" for item in j[key]]
     return "\n".join(lines)
 
 
 # --- 1. Contradicts Athena: a different outcome (fails the case) ---------------------------------------------
 
-def _contradictions(d1: dict, d2: dict) -> list[str]:
+def _contradictions(d1: dict, d2: dict) -> list[dict]:
     groups = d2.get("groups") or {}
-    lines = []
+    items = []
     for g in groups.get("disagree") or []:
-        lines.append(f"In {_situations(g['count'])} the PAM says {_outcomes(g['pam_outcome'])} where Athena says "
-                     f"{_outcomes(g['athena_outcome'])}: {_situation(g)}. {_why(g)}")
+        pam, athena, where = _outcomes(g["pam_outcome"]), _outcomes(g["athena_outcome"]), _situation(g)
+        items.append(_item(f"In {_situations(g['count'])} the PAM says {pam} where Athena says {athena}: {where}. "
+                           f"{_why(g)}", f"PAM says {pam} where Athena says {athena} for {where}."))
     for g in groups.get("pam_conflict") or []:
-        lines.append(f"In {_situations(g['count'])} the PAM gives conflicting outcomes "
-                     f"({_outcomes(g['pam_outcome'], ' and ')}) where Athena says {_outcomes(g['athena_outcome'])}: "
-                     f"{_situation(g)}. Paths: {_paths(g['pam_paths'])}.")
+        athena, where = _outcomes(g["athena_outcome"]), _situation(g)
+        items.append(_item(f"In {_situations(g['count'])} the PAM gives conflicting outcomes "
+                           f"({_outcomes(g['pam_outcome'], ' and ')}) where Athena says {athena}: {where}. "
+                           f"Paths: {_paths(g['pam_paths'])}.",
+                           f"PAM gives two outcomes where Athena says {athena} for {where}."))
     for g in groups.get("pam_missing") or []:
-        lines.append(f"In {_situations(g['count'])} the PAM has no decision where Athena says "
-                     f"{_outcomes(g['athena_outcome'])}: {_situation(g)}.")
-    if not lines:      # M02 did not run or found nothing: use the M01 scenario failures
+        athena, where = _outcomes(g["athena_outcome"]), _situation(g)
+        items.append(_item(f"In {_situations(g['count'])} the PAM has no decision where Athena says {athena}: "
+                           f"{where}.", f"PAM has no decision where Athena says {athena} for {where}."))
+    if not items:      # M02 did not run or found nothing: use the M01 scenario failures
         for row in d1.get("scenarios") or []:
             if row.get("status") == "fail":
+                pam, athena = _outcomes(row.get("actual_outcome")), _outcomes(row.get("expected_outcome"))
                 paths = [p.get("path_id") for p in row.get("matched_paths") or []]
-                lines.append(f"Scenario {row['id']}: {_sentence(row.get('description'))} Athena: "
-                             f"{_outcomes(row.get('expected_outcome'))} · PAM: {_outcomes(row.get('actual_outcome'))}"
-                             + (f" ({_paths(paths)})." if paths else "."))
-    return lines
+                items.append(_item(f"Scenario {id_words(row['id'])}: {_sentence(row.get('description'))} "
+                                   f"Athena: {athena} · PAM: {pam}" + (f" ({_paths(paths)})." if paths else "."),
+                                   f"PAM says {pam} where Athena says {athena} ({id_words(row['id'])})."))
+    return items
 
 
 def _why(g: dict) -> str:
@@ -109,47 +129,54 @@ def _why(g: dict) -> str:
         return (f"Why: {paths} doesn't check {_slots(g['athena_checks_pam_doesnt'])}, "
                 f"which Athena uses to decide {_outcomes(g['athena_outcome'])} here.")
     if g.get("pam_checks_athena_doesnt"):
-        return (f"Why: {paths} decides using {_slots(g['pam_checks_athena_doesnt'])}, "
-                f"which Athena doesn't use here.")
+        return f"Why: {paths} decides using {_slots(g['pam_checks_athena_doesnt'])}, which Athena doesn't use here."
     return f"Why: {paths} checks the same things as Athena but gives a different outcome."
 
 
 # --- 2-3. Not supported by Athena: made-up decisions, conditions and questions ------------------------------
 
-def _not_supported(d2: dict) -> list[str]:
+def _not_supported(d2: dict) -> list[dict]:
     groups = d2.get("groups") or {}
-    lines = []
-    explained = set()
+    items, explained = [], set()
     for g in groups.get("pam_only") or []:
         explained.update(g["pam_paths"])
-        lines.append(f"Made-up decision (not testable): the PAM says {_outcomes(g['pam_outcome'])} when "
-                     f"{_situation(g)} ({_situations(g['count'])}); Athena doesn't say what happens here. "
-                     f"Path: {_paths(g['pam_paths'])}.")
+        pam, where = _outcomes(g["pam_outcome"]), _situation(g)
+        items.append(_item(f"Made-up decision (not testable): the PAM says {pam} when {where} "
+                           f"({_situations(g['count'])}); Athena doesn't say what happens here. "
+                           f"Path: {_paths(g['pam_paths'])}.", f"PAM decides {pam} for {where}; Athena doesn't say."))
     for bucket in ("disagree", "pam_conflict"):
         explained.update(p for g in groups.get(bucket) or [] for p in g["pam_paths"])
-    outcome_of = _path_outcomes(d2)
+    outcome_of = {str(p["path_id"]): p.get("outcome") for p in d2.get("pam_paths") or [] if isinstance(p, dict)}
     unconfirmed = [p for p in d2.get("pam_paths_not_confirmed") or [] if p not in explained]
     if unconfirmed:
-        lines.append("PAM outcomes Athena never states: " + "; ".join(
-            f"{_outcomes(outcome_of.get(p))} ({_code(p)})" for p in unconfirmed) + ".")
+        names = " and ".join(sorted({_outcomes(outcome_of.get(p)) for p in unconfirmed}))
+        items.append(_item("PAM outcomes Athena never states: " + "; ".join(
+            f"{_outcomes(outcome_of.get(p))} ({_code(p)})" for p in unconfirmed) + ".",
+            f"PAM has a route to {names} that Athena never states."))
     for row in d2.get("condition_comparison") or []:
         path, outcome = row.get("closest_pam_path"), _outcomes(row.get("outcome"))
         if not path:
             continue
         if row.get("extra_in_pam"):
-            lines.append(f"Made-up condition: {_code(path)} ({outcome}) also checks "
-                         f"{_slots(row['extra_in_pam'])}; Athena doesn't ask for this to decide {outcome}.")
+            extra = _slots(row["extra_in_pam"])
+            items.append(_item(f"Made-up condition: {_code(path)} ({outcome}) also checks {extra}; "
+                               f"Athena doesn't ask for this to decide {outcome}.",
+                               f"PAM's {outcome} rule also checks {extra}; Athena doesn't."))
         if row.get("missing_in_pam"):
-            lines.append(f"Dropped condition: {_code(path)} ({outcome}) doesn't check "
-                         f"{_slots(row['missing_in_pam'])}; Athena requires it for {outcome}.")
+            missing = _slots(row["missing_in_pam"])
+            items.append(_item(f"Dropped condition: {_code(path)} ({outcome}) doesn't check {missing}; "
+                               f"Athena requires it for {outcome}.",
+                               f"PAM's {outcome} rule skips {missing}, which Athena requires."))
     for q in d2.get("pam_added_questions") or []:
         why = f": {_sentence(q.get('why'))}" if q.get("why") else "."
-        lines.append(f"Made-up question: the PAM added {_code(q['key'])}, which is not in the Domain Pack{why}")
+        items.append(_item(f"Made-up question: the PAM added {_code(q['key'])}, which is not in the Domain Pack{why}",
+                           f"PAM asks its own question: {slot_words(q['key'])}."))
     for g in groups.get("pam_gap_question") or []:
-        lines.append(f"In {_situations(g['count'])} the outcome depends on a question the PAM added: Athena says "
-                     f"{_outcomes(g['athena_outcome'])}, PAM says {_outcomes(g['pam_outcome'])} when "
-                     f"{_situation(g)}.")
-    return lines
+        where = _situation(g)
+        items.append(_item(f"In {_situations(g['count'])} the outcome depends on a question the PAM added: Athena "
+                           f"says {_outcomes(g['athena_outcome'])}, PAM says {_outcomes(g['pam_outcome'])} when "
+                           f"{where}.", f"Outcome for {where} depends on the PAM's own question."))
+    return items
 
 
 # --- Notes: assumptions and what could not be tested -------------------------------------------------------
@@ -158,15 +185,12 @@ def _notes(d1: dict, d2: dict) -> list[str]:
     lines = []
     for row in d1.get("scenarios") or []:
         if row.get("status") == "athena_undecided" and row.get("description"):
-            lines.append(f"Not testable: Athena doesn't say what happens in scenario {row['id']} "
+            lines.append(f"Not testable: Athena doesn't say what happens in scenario “{id_words(row['id'])}” "
                          f"({_sentence(row['description']).rstrip('.')}).")
     for row in d2.get("condition_comparison") or []:
         for text in row.get("unexpressed") or []:
-            lines.append(f"Assumed: Athena requires “{text}” for {_outcomes(row.get('outcome'))}, but the "
-                         "Domain Pack has no question for it, so it was scored as if it holds.")
-    for rule in d2.get("skipped_rules") or []:
-        if rule.get("reason"):      # rules without a reason are ones Athena leaves undecided: covered above
-            lines.append(f"Athena rule {_code(rule.get('id'))} was not used: {_sentence(rule.get('reason'))}")
+            lines.append(f"Assumed: Athena requires “{str(text).rstrip('.')}” for {_outcomes(row.get('outcome'))}, "
+                         "but the Domain Pack has no question for it, so it was scored as if it holds.")
     coverage = d2.get("reference_coverage")
     if isinstance(coverage, (int, float)) and coverage < 0.95:
         lines.append(f"The Athena rules cover only {coverage:.0%} of situations (needs 95%), so agreement "
@@ -176,16 +200,20 @@ def _notes(d1: dict, d2: dict) -> list[str]:
 
 # --- Wording helpers --------------------------------------------------------------------------------------
 
+def _item(text: str, short: str) -> dict:
+    return {"text": text, "short": short}
+
+
 def _situation(g: dict) -> str:
+    """The inputs a group shares, beyond a normal in-scope complaint (scope inputs are left out upstream)."""
     parts = [_input(slot, values) for slot, values in (g.get("situation") or {}).items()]
-    return ", ".join(parts) or "any inputs"
+    return ", ".join(parts) or "every in-scope complaint"
 
 
 def _input(slot: str, values: list) -> str:
-    name = slot.replace("_", " ")
     if len(values) == 1 and isinstance(values[0], bool):
-        return f"{name}: {'yes' if values[0] else 'no'}"
-    return f"{name}: " + " or ".join(str(v) for v in values)
+        return f"{slot_words(slot)}: {'yes' if values[0] else 'no'}"
+    return f"{slot_words(slot)}: " + " or ".join(str(v) for v in values)
 
 
 def outcome_names(value: Any, empty: str = "no outcome", joiner: str = " / ") -> str:
@@ -198,8 +226,19 @@ def _outcomes(value: Any, joiner: str = " / ") -> str:
     return outcome_names(value, joiner=joiner)
 
 
+def slot_words(slot: Any) -> str:
+    """A question key as words: decline_reason_cpa_block -> decline reason CPA block."""
+    return " ".join(ACRONYMS.get(w, w) for w in str(slot).split("_"))
+
+
+def id_words(key: Any) -> str:
+    """An id as a short title: scenario_cpa_block_handoff -> CPA block handoff."""
+    words = slot_words(str(key).removeprefix("scenario_").removeprefix("rule_").removeprefix("path_"))
+    return words[:1].upper() + words[1:]
+
+
 def _slots(slots: list) -> str:
-    return ", ".join(s.replace("_", " ") for s in slots)
+    return ", ".join(slot_words(s) for s in slots)
 
 
 def _paths(paths: list) -> str:
@@ -208,16 +247,6 @@ def _paths(paths: list) -> str:
 
 def _situations(n: int) -> str:
     return f"{n} situation" if n == 1 else f"{n} situations"
-
-
-def _path_outcomes(d2: dict) -> dict:
-    out = {}
-    for rows in (d2.get("groups") or {}).values():
-        for g in rows:
-            if len(g["pam_paths"]) == 1 and len(g["pam_outcome"]) == 1:
-                out[g["pam_paths"][0]] = g["pam_outcome"][0]
-    out.update({str(p["path_id"]): p.get("outcome") for p in d2.get("pam_paths") or [] if isinstance(p, dict)})
-    return out
 
 
 def _failed_reason(results) -> str:
@@ -233,19 +262,95 @@ def _sentence(text: Any) -> str:
     return text if not text or text.endswith((".", "!", "?")) else text + "."
 
 
-def _lower_first(text: str) -> str:
-    return text[:1].lower() + text[1:]
-
-
 def _html(text: str) -> str:
     """Escape, then show `code` spans in monospace."""
     pieces = ui.esc(text).split("`")
     return "".join(f'<span class="mono">{p}</span>' if i % 2 else p for i, p in enumerate(pieces))
 
 
+# --- Run summary: one block for the overview ---------------------------------------------------------------
+
+def run_summary(cases: list) -> dict | None:
+    """What a leader needs from a PAM run: verdict, one line per case that did not pass, and the
+    SME points (the same point found in several cases is listed once, with how many)."""
+    rows = [(c, pam_justification(c.results)) for c in cases]
+    rows = [(c, j) for c, j in rows if j or c.status == ERROR]
+    if not any(j for _, j in rows):
+        return None
+    scored = [(c, j) for c, j in rows if j and j["status"] in (PASS, FAIL)]
+    failed = [(c, j) for c, j in scored if j["status"] == FAIL]
+    not_run = [c for c, j in rows if c.status == ERROR or (j and j["status"] == ERROR)]
+    if failed:
+        verdict = (FAIL, f"❌ The PAM contradicts Athena in {len(failed)} of {len(scored)} scored cases.")
+    elif scored:
+        verdict = (PASS, f"✅ The PAM matches Athena in all {len(scored)} scored cases.")
+    else:
+        verdict = (ERROR, "⚠️ No case could be scored.")
+    points: dict[str, int] = {}
+    for _, j in scored:
+        for point in dict.fromkeys(j["sme_points"]):
+            points[point] = points.get(point, 0) + 1
+    return {
+        "status": verdict[0], "verdict": verdict[1],
+        "failed": [(c, j["summary"]) for c, j in failed],
+        "not_run": [(c, not_run_reason(c)) for c in not_run],
+        "sme_points": sorted(points.items(), key=lambda kv: -kv[1]),
+        "scored": len(scored), "passed": len(scored) - len(failed),
+    }
+
+
+def not_run_reason(case: Any) -> str:
+    """Why a case was not scored, in one line."""
+    problems = ui.problems(case)
+    if not problems:
+        return "could not be evaluated."
+    title, reason = problems[0]["title"], ui.short(problems[0]["reason"], 160)
+    if "citation" in reason.lower():
+        return f"the Athena answer key could not be built ({reason.rstrip('.')}). Not an agent defect."
+    return f"{title[:1].lower() + title[1:]}: {reason}"
+
+
 JUSTIFICATION_CSS = """
-.pj-head { font-size:13.5px; font-weight:600; padding:8px 10px; border-radius:8px; margin-bottom:6px; }
-.pj-good { background:var(--good-bg, #e9f7ef); } .pj-bad { background:var(--bad-bg, #fdecea); }
-.pj-warn { background:var(--warn-bg, #fff6e0); }
-.pj-list { margin:2px 0 6px 18px; padding:0; font-size:12.5px; line-height:1.5; }
+.pj-head { font-size:14px; font-weight:650; padding:10px 12px; border-radius:8px; margin-bottom:8px; }
+.pj-good { background:#e9f7ef; color:#14532d; } .pj-bad { background:#fdecea; color:#7f1d1d; }
+.pj-warn { background:#fff6e0; color:#7c4a03; }
+.pj-list { margin:2px 0 8px 18px; padding:0; font-size:12.8px; line-height:1.55; }
+.pj-list li { margin-bottom:3px; }
+.exec { border-radius:12px; padding:16px 18px; margin:4px 0 14px; border:1px solid var(--border); background:#fff; }
+.exec-verdict { font-size:18px; font-weight:700; margin-bottom:4px; }
+.exec-good { border-left:6px solid #16a34a; } .exec-bad { border-left:6px solid #dc2626; }
+.exec-warn { border-left:6px solid #d97706; }
+.exec-sub { color:var(--ink-2); font-size:13px; margin-bottom:10px; }
+.exec-cols { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.exec h4 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-2); margin:6px 0 4px; }
+.exec ul { margin:0 0 0 18px; padding:0; font-size:13px; line-height:1.6; }
+.exec .n { display:inline-block; min-width:22px; font-weight:700; color:#b45309; }
+@media (max-width:900px) { .exec-cols { grid-template-columns:1fr; } }
 """
+
+
+def run_summary_html(cases: list) -> str:
+    """The overview's top block for a PAM run, or "" for other suites."""
+    s = run_summary(cases)
+    if not s:
+        return ""
+    kind = {PASS: "good", FAIL: "bad"}.get(s["status"], "warn")
+    sub = f"{s['passed']} of {s['scored']} scored cases match Athena"
+    sub += f" · {len(s['not_run'])} not scored" if s["not_run"] else ""
+    left = []
+    if s["failed"]:
+        left.append("<h4>Where the PAM is wrong</h4><ul>" + "".join(
+            f"<li><b>{ui.esc(c.case_id)}</b> ({ui.esc(c.question)}): {_html(why)}</li>" for c, why in s["failed"])
+            + "</ul>")
+    if s["not_run"]:
+        left.append("<h4>Not scored</h4><ul>" + "".join(
+            f"<li><b>{ui.esc(c.case_id)}</b>: {_html(why)}</li>" for c, why in s["not_run"]) + "</ul>")
+    if not left:
+        left.append("<h4>Where the PAM is wrong</h4><ul><li>Nowhere: every scored case matches Athena.</li></ul>")
+    right = ("<h4>Needs SME confirmation (not in Athena)</h4><ul>" + "".join(
+        f'<li><span class="n">{n}×</span>{_html(point)}</li>' for point, n in s["sme_points"]) + "</ul>"
+        if s["sme_points"] else "<h4>Needs SME confirmation</h4><ul><li>Nothing: the PAMs only use Athena's rules."
+                                "</li></ul>")
+    return (f'<div class="exec exec-{kind}"><div class="exec-verdict">{ui.esc(s["verdict"])}</div>'
+            f'<div class="exec-sub">{ui.esc(sub)} · the count before each SME point is how many cases show it.</div>'
+            f'<div class="exec-cols"><div>{"".join(left)}</div><div>{right}</div></div></div>')

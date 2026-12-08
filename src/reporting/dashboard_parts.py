@@ -128,9 +128,13 @@ def first_issue(case: CaseResult) -> str:
     return ""
 
 
+LABELS = {"pam_decision_logic_correctness": "M01 · Decision logic vs Athena scenarios",
+          "pam_reference_agreement": "M02 · Agreement with Athena on every input"}
+
+
 def label(name: str) -> str:
     """Turn a judge / check name into a readable label."""
-    return name.replace("_", " ").replace(":", ": ").strip().capitalize()
+    return LABELS.get(name) or name.replace("_", " ").replace(":", ": ").strip().capitalize()
 
 
 # --- run-level numbers -------------------------------------------------------------------------

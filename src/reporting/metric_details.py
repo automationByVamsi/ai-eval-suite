@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.reporting import dashboard_parts as ui
-from src.reporting.pam_justification import outcome_names
+from src.reporting.pam_justification import id_words, outcome_names, slot_words
 
 RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain",
                "pam_question": "plain"}
@@ -40,16 +40,17 @@ def _scenarios(result: Any, d: dict) -> str:
         (f"{d.get('pam_question', 0)} depend on PAM's own question", "plain"),
         (f"{d.get('scored_with_assumptions', 0)} with assumptions", "plain")] if not text.startswith("0 "))
     rows = "".join(
-        f'<tr><td class="mono">{ui.esc(r["id"])}</td>'
+        f'<tr><td><b>{ui.esc(id_words(r["id"]))}</b></td>'
         f'<td>{ui.chip(RESULT_TEXT.get(r["status"], r["status"]), RESULT_KIND.get(r["status"], "plain"))}</td>'
-        f'<td>{ui.esc(r.get("expected_outcome") or "—")}</td><td>{ui.esc(_outcome(r.get("actual_outcome")))}</td>'
+        f'<td>{ui.esc(outcome_names(r.get("expected_outcome"), "—"))}</td>'
+        f'<td>{ui.esc(outcome_names(r.get("actual_outcome"), "—"))}</td>'
         f'<td class="mono">{ui.esc(", ".join(str(p["path_id"]) for p in r.get("matched_paths") or []) or "—")}</td>'
         f'<td class="why">{ui.esc(r.get("reason") or "")}'
         f'{_small(r.get("description"))}</td></tr>'
         for r in d["scenarios"])
-    return (f'<div class="md-block"><div class="card-label">{ui.esc(ui.label(result.name))} · scenarios'
+    return (f'<div class="md-block"><div class="card-label">{ui.esc(ui.label(result.name))} · evidence'
             f'<span class="count">{chips}</span></div><div class="grid-wrap scroll-lg"><table class="grid">'
-            '<tr><th>Scenario</th><th>Result</th><th>Expected</th><th>PAM outcome</th><th>PAM path</th>'
+            '<tr><th>Athena scenario</th><th>Result</th><th>Athena says</th><th>PAM says</th><th>PAM path</th>'
             f'<th>Why</th></tr>{rows}</table></div></div>')
 
 
@@ -61,17 +62,19 @@ def _sweep(d: dict) -> str:
                 if isinstance(coverage, (int, float)) else ""))
     tiles = "".join(f'<span class="tile">{ui.chip(str(counts.get(key, 0)), kind)}<span>{ui.esc(name)}</span></span>'
                     for key, name, kind in BUCKETS if counts.get(key) or key == "agree")
-    parts = [f'<div class="card-label">Pam reference agreement · every input combination<span class="count">'
+    parts = [f'<div class="card-label">{ui.esc(ui.label("pam_reference_agreement"))} · evidence<span class="count">'
              f'{chips}</span></div><div class="tiles">{tiles}</div>']
 
     rows = "".join(
-        f'<tr><td class="mono">{ui.esc(r["rule"])}</td><td>{ui.esc(r.get("outcome") or "—")}</td>'
+        f'<tr><td><b>{ui.esc(id_words(r["rule"]))}</b></td><td>{ui.esc(outcome_names(r.get("outcome"), "—"))}</td>'
         f'<td class="mono">{ui.esc(r.get("closest_pam_path") or "—")}</td>'
-        f'<td>{_list(r.get("missing_in_pam"), "bad")}</td><td>{_list(r.get("extra_in_pam"), "warn")}</td>'
+        f'<td>{_list([slot_words(x) for x in r.get("missing_in_pam") or []], "bad")}</td>'
+        f'<td>{_list([slot_words(x) for x in r.get("extra_in_pam") or []], "warn")}</td>'
         f'<td>{_list(r.get("unexpressed"), "muted")}</td></tr>'
         for r in d.get("condition_comparison") or [])
     if rows:
-        parts.append('<div class="sub-title">Athena rule vs closest PAM path</div><div class="grid-wrap">'
+        parts.append('<div class="sub-title">Each Athena rule vs the PAM path that gives the same outcome</div>'
+                     '<div class="grid-wrap">'
                      '<table class="grid"><tr><th>Athena rule</th><th>Outcome</th><th>Closest PAM path</th>'
                      "<th>Athena checks this, PAM doesn't</th><th>PAM checks this, Athena doesn't</th>"
                      "<th>Athena condition with no Domain Pack question</th></tr>"
@@ -99,10 +102,10 @@ def _sweep(d: dict) -> str:
             f'({g["count"]} situations)</li>'
             for g in (d.get("groups") or {}).get(key) or [])
         slots = list(examples[0]["inputs"])
-        head = "".join(f"<th>{ui.esc(s.replace('_', ' '))}</th>" for s in slots)
+        head = "".join(f"<th>{ui.esc(slot_words(s))}</th>" for s in slots)
         body = "".join(
-            f'<tr><td><b>{ui.esc(", ".join(e.get("athena_outcome") or []) or "—")}</b></td>'
-            f'<td><b>{ui.esc(" + ".join(e.get("pam_outcome") or []) or "—")}</b></td>'
+            f'<tr><td><b>{ui.esc(outcome_names(e.get("athena_outcome"), "—"))}</b></td>'
+            f'<td><b>{ui.esc(outcome_names(e.get("pam_outcome"), "—", " + "))}</b></td>'
             f'<td class="mono">{ui.esc(", ".join(str(p) for p in e.get("pam_paths") or []) or "—")}</td>'
             + "".join(f"<td>{ui.esc(_value(e['inputs'].get(s)))}</td>" for s in slots) + "</tr>"
             for e in examples)
@@ -113,14 +116,10 @@ def _sweep(d: dict) -> str:
     return '<div class="md-block">' + "".join(parts) + "</div>"
 
 
-def _outcome(value: Any) -> str:
-    return " / ".join(value) if isinstance(value, list) else (value or "—")
-
-
 def _situation_text(group: dict) -> str:
-    parts = [f"{slot.replace('_', ' ')}: " + " or ".join(_value(v) for v in values)
-             for slot, values in (group.get("situation") or {}).items()]
-    return (", ".join(parts) or "Any inputs")[:1].upper() + (", ".join(parts) or "Any inputs")[1:]
+    text = ", ".join(f"{slot_words(slot)}: " + " or ".join(_value(v) for v in values)
+                     for slot, values in (group.get("situation") or {}).items()) or "every in-scope complaint"
+    return text[:1].upper() + text[1:]
 
 
 def _value(value: Any) -> str:

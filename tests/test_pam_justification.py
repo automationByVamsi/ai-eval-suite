@@ -1,8 +1,9 @@
 import json
 
-from src.core.results import Result
-from src.reporting.html_report import _case  # noqa: F401 — import check: the report wires the justification in
-from src.reporting.pam_justification import pam_justification, pam_justification_html, pam_justification_markdown
+from src.core.results import CaseResult, Result
+from src.reporting.html_report import report_html
+from src.reporting.pam_justification import (pam_justification, pam_justification_html, pam_justification_markdown,
+                                              run_summary)
 from tests.test_pam_reference import GOOD, REFERENCE, cond, run
 
 
@@ -12,24 +13,33 @@ def m02(model, reference=REFERENCE):
                   details=details)
 
 
+def tc_004_shape():
+    """The upheld path ignores the third-party check, so it overrides Athena's Drop to BAU."""
+    model = json.loads(json.dumps(GOOD))
+    model["decision_paths"][0]["conditions"].append(cond("funds", "equals", "false"))
+    model["decision_paths"][3]["conditions"] = [cond("code", "in", "58", "59"), cond("funds", "equals", "true")]
+    return model
+
+
 def test_pass_says_so_and_still_lists_what_athena_does_not_support():
     j = pam_justification([m02(GOOD)])
-    assert j["headline"] == "✅ PASS: the PAM matches Athena in every situation Athena decides."
+    assert j["headline"] == ("✅ PASS: the PAM matches Athena in all 14 situations Athena decides. "
+                             "1 point needs SME confirmation.")
     assert not j["contradictions"]
-    assert any(line.startswith("Made-up decision (not testable): the PAM says Upheld when") and "`P4`" in line
-               for line in j["not_supported"])
+    # in-scope inputs (third party: no, code 58 or 59) are left out of the situation
+    assert j["not_supported"][0].startswith("Made-up decision (not testable): the PAM says Upheld when funds: yes (2")
+    assert j["sme_points"] == ["PAM decides Upheld for funds: yes; Athena doesn't say."]
     assert any("“No bank error”" in line for line in j["notes"])
 
 
 def test_fail_names_the_situation_the_outcomes_and_why():
-    # TC_004 shape: the upheld path ignores the third-party check, so it overrides Athena's Drop to BAU.
-    model = json.loads(json.dumps(GOOD))
-    model["decision_paths"][0]["conditions"].append(cond("funds", "equals", "false"))
-    model["decision_paths"][3]["conditions"] = [cond("code", "in", "58", "59"), cond("funds", "equals", "true")]
-    j = pam_justification([m02(model)])
-    assert j["headline"].startswith("❌ FAIL: in 2 situations the PAM says Upheld where Athena says Drop to BAU: ")
-    assert "third party: yes" in j["headline"] and "funds: yes" in j["headline"]
-    assert "Why: `P4` doesn't check third party, which Athena uses to decide Drop to BAU here." in j["headline"]
+    j = pam_justification([m02(tc_004_shape())])
+    assert j["headline"].startswith("❌ FAIL: the PAM contradicts Athena in 4 of 14 situations.")
+    first = j["contradictions"][0]
+    assert first.startswith("In 2 situations the PAM says Upheld where Athena says Drop to BAU: ")
+    assert "third party: yes" in first and "funds: yes" in first
+    assert "Why: `P4` doesn't check third party, which Athena uses to decide Drop to BAU here." in first
+    assert j["summary"].startswith("PAM says Upheld where Athena says Drop to BAU for ")
     assert any(line.startswith("Made-up condition: `P1` (Drop to BAU) also checks funds") for line in j["not_supported"])
 
 
@@ -39,10 +49,29 @@ def test_html_and_markdown_have_the_three_sections():
     results = [m02(model)]
     page = pam_justification_html(results)
     assert "❌ Contradicts Athena" in page and "needs SME confirmation" in page and '<span class="mono">P3</span>' in page
-    text = pam_justification_markdown(results)
-    assert text.startswith("**❌ FAIL: in 2 situations the PAM says Upheld where Athena says Not upheld")
+    assert pam_justification_markdown(results).startswith("**❌ FAIL: the PAM contradicts Athena in 2 of 14 situations.")
+
+
+def test_run_summary_counts_cases_and_merges_repeated_sme_points():
+    cases = [CaseResult(case_id=f"TC_{i}", question=f"NC{i}", results=[m02(model)])
+             for i, model in enumerate([GOOD, GOOD, tc_004_shape()], 1)]
+    cases.append(CaseResult(case_id="TC_9", error="parser: boom"))
+    s = run_summary(cases)
+    assert s["verdict"] == "❌ The PAM contradicts Athena in 1 of 3 scored cases."
+    assert [c.case_id for c, _ in s["failed"]] == ["TC_3"] and [c.case_id for c, _ in s["not_run"]] == ["TC_9"]
+    assert s["sme_points"][0] == ("PAM decides Upheld for funds: yes; Athena doesn't say.", 3)
+
+
+def test_report_puts_the_summary_first_and_the_verdict_at_the_top_of_the_case():
+    from src.core.results import Run
+    case = CaseResult(case_id="TC_3", question="NC3", results=[m02(tc_004_shape())])
+    page = report_html(Run(agent="resolution_agent", suite="pam_full", run_id="r", cases=[case]))
+    assert page.index('class="exec') < page.index('class="kpis"')
+    assert page.index("pj-head") < page.index("Evaluation metrics<span")
+    assert "M02 · Agreement with Athena on every input" in page
 
 
 def test_cases_without_pam_metrics_get_nothing():
     other = Result(name="faithfulness", kind="judge", status="pass")
     assert pam_justification([other]) is None and pam_justification_html([other]) == ""
+    assert run_summary([CaseResult(case_id="x", results=[other])]) is None

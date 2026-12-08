@@ -26,7 +26,8 @@ from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
 from src.reporting.metric_details import DETAILS_CSS, metric_details_html
-from src.reporting.pam_justification import JUSTIFICATION_CSS, pam_justification_html
+from src.reporting.pam_justification import (JUSTIFICATION_CSS, not_run_reason, pam_justification,
+                                              pam_justification_html, run_summary_html)
 from src.reporting.summary import summarise, time_split
 
 STATUS_KIND = {PASS: "good", FAIL: "bad", ERROR: "warn", SKIP: "muted"}
@@ -73,13 +74,15 @@ def _header(run: Run, stats: dict) -> str:
         (run.suite, "accent"), (f"build {run.build}" if run.build else "no build label", "plain"),
         (mode, "plain"), (f"{run.reps} rep{'s' * (run.reps > 1)}", "plain"), (when, "ghost"),
         (run.run_id, "ghost")] if x)
-    if stats["errors"]:
+    if stats["errors"] and stats["failed"]:
+        word, kind = f"{stats['failed']} failed · {stats['errors']} not evaluated", "bad"
+    elif stats["errors"]:
         word, kind = f"{stats['errors']} case{'s' * (stats['errors'] > 1)} could not be evaluated", "warn"
     elif stats["failed"]:
         word, kind = f"{stats['failed']} of {stats['cases']} cases failed", "bad"
     else:
         word, kind = "All cases passed", "good"
-    judges = ", ".join(run.metrics) if run.metrics else "none"
+    judges = ", ".join(ui.label(m) for m in run.metrics) if run.metrics else "none"
     checks = "all" if run.checks is None else ("none" if not run.checks else ", ".join(run.checks))
     checks_note = "" if run.checks == [] else f" · checks: {ui.esc(checks)}"
     return (f'<div class="hero"><div><div class="hero-title">{ui.esc(run.agent.replace("_", " ").title())}</div>'
@@ -90,16 +93,16 @@ def _header(run: Run, stats: dict) -> str:
 
 def _overview(run: Run, stats: dict, consistency_rows: list[dict]) -> str:
     """KPIs, stage times, release targets, consistency, scoreboards, cases needing attention, heatmap."""
-    case_rate = stats["passed"] / stats["cases"] if stats["cases"] else None
+    evaluated = stats["cases"] - stats["errors"]
+    case_rate = stats["passed"] / evaluated if evaluated else None
     judged = stats["judges"][PASS] + stats["judges"][FAIL]
     checked = stats["checks"][PASS] + stats["checks"][FAIL]
-    mean = f" · mean score {stats['mean_score']:.2f}" if stats["mean_score"] is not None else ""
     latency = f"{stats['median_s']:.1f}s" if stats["median_s"] is not None else "–"
-    parts = ['<div class="kpis">' + "".join([
-        ui.kpi("Cases passing", ui.pct(case_rate), f"{stats['passed']} of {stats['cases']} test cases",
+    parts = [run_summary_html(run.cases), '<div class="kpis">' + "".join([
+        ui.kpi("Cases passing", ui.pct(case_rate), f"{stats['passed']} of {evaluated} evaluated cases",
                ui.tone(case_rate)),
         ui.kpi("Evaluation metrics", ui.pct(stats["judge_rate"]),
-               f"{stats['judges'][PASS]}/{judged} verdicts passed{mean}", ui.tone(stats["judge_rate"])),
+               f"{stats['judges'][PASS]} of {judged} metric results passed", ui.tone(stats["judge_rate"])),
         *([] if run.checks == [] else [ui.kpi("Deterministic checks", ui.pct(stats["check_rate"]),
                                               f"{stats['checks'][PASS]}/{checked} passed · {stats['checks'][SKIP]} skipped",
                                               ui.tone(stats["check_rate"]))]),
@@ -159,11 +162,25 @@ def _needs_attention(run: Run) -> str:
     rows = "".join(
         f'<tr><td>{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}</td>'
         f'<td class="mono">{ui.esc(_case_name(c, run.reps))}</td><td>{ui.esc(c.question or "")}</td>'
-        f'<td>{ui.esc(ui.first_issue(c))}</td><td>{ui.ran(ui.tally(ui.split(c)[0]))}</td>'
+        f'<td>{_why_html(c)}</td><td>{ui.ran(ui.tally(ui.split(c)[0]))}</td>'
         + (f'<td>{ui.ran(ui.tally([r for g in ui.split(c)[1].values() for r in g]))}</td>' if show_checks else '')
         + '</tr>' for c in attention)
-    return (head + '<div class="grid-wrap"><table class="grid"><tr><th>Status</th><th>Case</th><th>Question</th>'
+    return (head + '<div class="grid-wrap"><table class="grid"><tr><th>Status</th><th>Case</th><th>Input</th>'
             f'<th>Why</th><th>Metrics passed</th>{"<th>Checks</th>" if show_checks else ""}</tr>{rows}</table></div>')
+
+
+def _why_html(case: CaseResult) -> str:
+    """Why a case needs attention: the PAM justification when there is one, else the first issue."""
+    j = pam_justification(case.results)
+    if j and j["status"] == FAIL:
+        return ui.esc(j["summary"]).replace("`", "")
+    problems = ui.problems(case)
+    if problems and "citation" in problems[0]["reason"].lower():     # the answer key, not the agent
+        reason = not_run_reason(case)
+        return ui.esc(reason[:1].upper() + reason[1:])
+    if problems:
+        return f'{ui.esc(problems[0]["title"])}<div class="caption">{ui.esc(ui.short(problems[0]["reason"], 160))}</div>'
+    return ui.esc(ui.first_issue(case))
 
 
 def _heatmap(run: Run) -> str:
@@ -220,7 +237,7 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
     checks = [r for g in groups.values() for r in g]
     tail = []
     if judges:
-        tail.append(f"judges {ui.ran(ui.tally(judges))}")
+        tail.append(f"metrics {ui.ran(ui.tally(judges))} passed")
     if checks:
         tail.append(f"checks {ui.ran(ui.tally(checks))}")
     if case.latency_ms:
@@ -231,13 +248,26 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<b>{ui.esc(case.case_id)}</b>{rep} · {ui.esc(ui.short(case.question or case.description or "", 90))}'
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
-    body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
-    if justification := pam_justification_html(case.results):
+    if justification := pam_justification_html(case.results):     # PAM case: the verdict first, raw JSON in tabs
         body += _card(justification)
+        body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
+    else:
+        body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
     body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)
     body += _debug_tabs(case, index)
     return (f'<details class="case" data-status="{case.status}" data-text="{ui.esc(search)}">'
             f'<summary>{summary}</summary><div class="case-body">{body}</div></details>')
+
+
+def _input_card(case: CaseResult) -> str:
+    """What was run, for cases whose answer is shown elsewhere (PAM: the agent output is under Pipeline fields)."""
+    extra = {k: v for k, v in case.input.items() if k != "question" and v not in (None, "")}
+    return _card('<div class="card-label">Input</div>'
+                 f'<div class="question">{ui.esc(case.question or "-")}</div>'
+                 + ('<div class="chips">' + "".join(ui.chip(f"{k}: {ui.short(v, 40)}") for k, v in extra.items())
+                    + "</div>" if extra else "")
+                 + (f'<div class="row-reason">{ui.esc(case.description)}</div>' if case.description else "")
+                 + '<div class="caption">The agent output (PAM and questions) is under Pipeline fields below.</div>')
 
 
 def _answer_column(case: CaseResult) -> str:

@@ -62,17 +62,19 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     else:
         status = PASS if score >= threshold else FAIL
 
-    reason = (
-        f"{passed} passed, {failed} failed, {non_evaluable} non-evaluable. "
-        f"Coverage {evaluable}/{planned}. Critical failures {critical_failures}."
-    )
+    reason = f"{passed} of {planned} Athena scenarios give the right outcome."
+    if failed:
+        reason += f" {failed} give a different outcome" + (f" ({critical_failures} critical)." if critical_failures
+                                                           else ".")
+    if non_evaluable:
+        reason += f" {non_evaluable} could not be checked."
     if undecided:
-        reason += f" {undecided} scenarios Athena leaves undecided are not scored."
+        reason += f" {undecided} not scored: Athena leaves undecided."
     if pam_question:
-        reason += (f" {pam_question} hinge on a question the PAM added for an Athena condition the Domain Pack "
-                   "cannot express, so they are not scored (M02 compares them).")
+        reason += (f" {pam_question} not scored: they depend on a question the PAM added for a condition the "
+                   "Domain Pack can't ask (M02 compares them).")
     if assumed:
-        reason += f" {assumed} scored assuming Athena conditions with no Domain Pack predicate."
+        reason += f" {assumed} scored assuming a condition the Domain Pack can't ask."
     return status, score, reason, {
         "planned": planned,
         "athena_undecided": undecided,
