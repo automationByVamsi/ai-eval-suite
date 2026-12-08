@@ -51,7 +51,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         return ERROR, None, problem, {"skipped_rules": skipped}
 
     slots = sorted(domains)
-    counts, examples = Counter(), {}
+    counts, examples, groups = Counter(), {}, {}
     assumed = Counter()
     confirmed_paths = set()
     no_rule = 0
@@ -69,6 +69,8 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
             confirmed_paths.update(str(path.get("path_id")) for path in fired_paths)
         if any(rule.get("unexpressed") for rule in fired_rules) and bucket in (AGREE, *DEFECTS):
             assumed[bucket] += 1
+        if bucket not in (AGREE, UNDECIDED):
+            _add_to_group(groups, bucket, case, fired_rules, fired_paths)
         if bucket != AGREE and len(examples.setdefault(bucket, [])) < EXAMPLES:
             examples[bucket].append({
                 "inputs": case,
@@ -115,12 +117,55 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
             for key in sorted(added)],
         "agreement_assuming_unexpressed_conditions": dict(assumed),
         "examples": examples,
+        "groups": _summarise_groups(groups, domains),
+        "pam_paths": [{"path_id": str(path.get("path_id")), "outcome": path["outcome"]} for path in paths],
         "pam_paths_confirmed": sorted(confirmed_paths),
         "pam_paths_not_confirmed": unconfirmed,
         "condition_comparison": conditions,
         "reference_rules": [rule["id"] for rule in rules],
         "skipped_rules": skipped,
     }
+
+
+def _add_to_group(groups: dict, bucket: str, case: dict, fired_rules: list, fired_paths: list) -> None:
+    """Collect input combinations that show the same difference (same outcomes, same PAM paths)."""
+    key = (bucket, tuple(sorted({rule["outcome"] for rule in fired_rules})),
+           tuple(sorted({path["outcome"] for path in fired_paths})),
+           tuple(str(path.get("path_id")) for path in fired_paths))
+    group = groups.setdefault(key, {"cases": [], "rules": set(), "athena_slots": set(), "pam_slots": set()})
+    group["cases"].append(case)
+    group["rules"].update(str(rule["id"]) for rule in fired_rules)
+    group["athena_slots"].update(c["slot_id"] for rule in fired_rules for c in rule["when"])
+    group["pam_slots"].update(c["slot_id"] for path in fired_paths for c in path["conditions"])
+
+
+def _summarise_groups(groups: dict, domains: dict) -> dict:
+    """Per bucket: how many combinations, the inputs they share, and which inputs only one side checks."""
+    out: dict = {}
+    for (bucket, athena, pam, paths), group in groups.items():
+        out.setdefault(bucket, []).append({
+            "count": len(group["cases"]),
+            "athena_outcome": list(athena),
+            "pam_outcome": list(pam),
+            "pam_paths": list(paths),
+            "athena_rules": sorted(group["rules"]),
+            "situation": _shared_inputs(group["cases"], domains),
+            "athena_checks_pam_doesnt": sorted(group["athena_slots"] - group["pam_slots"]) if pam else [],
+            "pam_checks_athena_doesnt": sorted(group["pam_slots"] - group["athena_slots"]) if athena else [],
+        })
+    for rows in out.values():
+        rows.sort(key=lambda row: -row["count"])
+    return out
+
+
+def _shared_inputs(cases: list, domains: dict) -> dict:
+    """The inputs that narrow the group: slot -> the values it takes (slots that take every value are left out)."""
+    shared = {}
+    for slot, domain in domains.items():
+        seen = [value for value in domain if any(case[slot] == value for case in cases)]
+        if len(seen) < len(domain):
+            shared[slot] = seen
+    return shared
 
 
 def _gap_question(case: dict, fired_rules: list, paths: list, added: set, domains: dict) -> bool:

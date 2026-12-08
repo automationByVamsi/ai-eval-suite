@@ -12,6 +12,7 @@ from src.reporting import dashboard_parts as ui
 from src.reporting.dashboard_style import html
 from src.reporting.json_view import json_viewer, parse_json
 from src.reporting.metric_details import DETAILS_CSS, metric_details_html
+from src.reporting.pam_justification import JUSTIFICATION_CSS, pam_justification_markdown
 
 PAGE_SIZE = 25          # cases shown per page
 
@@ -213,6 +214,8 @@ PAM_METRICS = ("pam_decision_logic_correctness", "pam_reference_agreement")
 def show_pam_case(case: CaseResult, key: str) -> None:
     """Show M01 and M02 for a PAM case, then raw diagnostics on demand."""
     results = {result.name: result for result in case.results if result.name in PAM_METRICS}
+    if text := pam_justification_markdown(case.results):
+        st.markdown(text)
     if "pam_decision_logic_correctness" in results:
         _show_m01(case, results["pam_decision_logic_correctness"], key)
     if "pam_reference_agreement" in results:
@@ -235,7 +238,7 @@ def _show_m02(result) -> None:
     columns[2].metric("Defects", sum(counts.get(k, 0) for k in ("disagree", "pam_missing", "pam_conflict")))
     columns[3].metric("PAM only", counts.get("pam_only", 0))
     st.caption(result.reason)
-    html(f"<style>{DETAILS_CSS}</style>" + metric_details_html(result))
+    html(f"<style>{DETAILS_CSS}{JUSTIFICATION_CSS}</style>" + metric_details_html(result))
 
 
 def _show_m01(case: CaseResult, result, key: str) -> None:
@@ -252,7 +255,7 @@ def _show_m01(case: CaseResult, result, key: str) -> None:
         st.warning(f"M01 used the saved PAM. Final agent response reported an error: {warning}")
     rows = detail.get("scenarios") or []
     if rows:
-        html(f"<style>{DETAILS_CSS}</style>" + metric_details_html(result))
+        html(f"<style>{DETAILS_CSS}{JUSTIFICATION_CSS}</style>" + metric_details_html(result))
     widget_key = f"pam_{key}_{case.case_id}_{case.rep}"
     if st.checkbox("Show scenario diagnostics", key=f"{widget_key}_diagnostics") and rows:
         selected = st.selectbox("Scenario", list(range(len(rows))),

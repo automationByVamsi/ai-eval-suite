@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.reporting import dashboard_parts as ui
+from src.reporting.pam_justification import outcome_names
 
 RESULT_KIND = {"pass": "good-soft", "fail": "bad-soft", "non_evaluable": "warn-soft", "athena_undecided": "plain",
                "pam_question": "plain"}
@@ -72,18 +73,19 @@ def _sweep(d: dict) -> str:
     if rows:
         parts.append('<div class="sub-title">Athena rule vs closest PAM path</div><div class="grid-wrap">'
                      '<table class="grid"><tr><th>Athena rule</th><th>Outcome</th><th>Closest PAM path</th>'
-                     '<th>Missing in PAM</th><th>Extra in PAM</th><th>No Domain Pack predicate</th></tr>'
+                     "<th>Athena checks this, PAM doesn't</th><th>PAM checks this, Athena doesn't</th>"
+                     "<th>Athena condition with no Domain Pack question</th></tr>"
                      f'{rows}</table></div>')
     if added := d.get("pam_added_questions"):
         parts.append('<div class="sub-title">Questions the PAM added (not in the Domain Pack)</div>' + "".join(
             f'<div class="caption"><span class="mono">{ui.esc(q["key"])}</span> ({ui.esc(q.get("value_type") or "?")})'
             f' — {ui.esc(q.get("why") or "")}</div>' for q in added))
     if unconfirmed := d.get("pam_paths_not_confirmed"):
-        parts.append(f'<div class="caption">PAM paths no Athena rule confirmed: '
+        parts.append(f'<div class="caption">PAM paths that never match an Athena decision: '
                      f'<span class="mono">{ui.esc(", ".join(unconfirmed))}</span></div>')
     if skipped := d.get("skipped_rules"):
-        parts.append('<div class="caption">Athena rules not used: '
-                     + ui.esc("; ".join(f"{r['id']}: {r['reason']}" for r in skipped)) + "</div>")
+        parts.append('<div class="caption">Athena rules left out (no usable outcome or condition): '
+                     + ui.esc("; ".join(f"{r['id']}: {r.get('reason') or 'Athena leaves it undecided'}" for r in skipped)) + "</div>")
 
     for key, name, kind in BUCKETS[1:]:
         if key == "both_undecided":          # nothing to act on
@@ -91,6 +93,11 @@ def _sweep(d: dict) -> str:
         examples = (d.get("examples") or {}).get(key)
         if not examples:
             continue
+        sentences = "".join(
+            f'<li>{ui.esc(_situation_text(g))} → Athena: <b>{ui.esc(outcome_names(g["athena_outcome"], "undecided"))}'
+            f'</b> · PAM: <b>{ui.esc(outcome_names(g["pam_outcome"], "no decision"))}</b> '
+            f'({g["count"]} situations)</li>'
+            for g in (d.get("groups") or {}).get(key) or [])
         slots = list(examples[0]["inputs"])
         head = "".join(f"<th>{ui.esc(s.replace('_', ' '))}</th>" for s in slots)
         body = "".join(
@@ -99,7 +106,8 @@ def _sweep(d: dict) -> str:
             f'<td class="mono">{ui.esc(", ".join(str(p) for p in e.get("pam_paths") or []) or "—")}</td>'
             + "".join(f"<td>{ui.esc(_value(e['inputs'].get(s)))}</td>" for s in slots) + "</tr>"
             for e in examples)
-        parts.append(f'<div class="sub-title">{ui.chip(name, kind)} examples</div><div class="grid-wrap">'
+        parts.append(f'<div class="sub-title">{ui.chip(name, kind)} examples</div>'
+                     + (f'<ul class="pj-list">{sentences}</ul>' if sentences else "") + '<div class="grid-wrap">'
                      f'<table class="grid compact"><tr><th>Athena</th><th>PAM</th><th>PAM path</th>{head}</tr>'
                      f'{body}</table></div>')
     return '<div class="md-block">' + "".join(parts) + "</div>"
@@ -107,6 +115,12 @@ def _sweep(d: dict) -> str:
 
 def _outcome(value: Any) -> str:
     return " / ".join(value) if isinstance(value, list) else (value or "—")
+
+
+def _situation_text(group: dict) -> str:
+    parts = [f"{slot.replace('_', ' ')}: " + " or ".join(_value(v) for v in values)
+             for slot, values in (group.get("situation") or {}).items()]
+    return (", ".join(parts) or "Any inputs")[:1].upper() + (", ".join(parts) or "Any inputs")[1:]
 
 
 def _value(value: Any) -> str:

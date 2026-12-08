@@ -26,6 +26,7 @@ from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
 from src.reporting.metric_details import DETAILS_CSS, metric_details_html
+from src.reporting.pam_justification import JUSTIFICATION_CSS, pam_justification_html
 from src.reporting.summary import summarise, time_split
 
 STATUS_KIND = {PASS: "good", FAIL: "bad", ERROR: "warn", SKIP: "muted"}
@@ -231,6 +232,8 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
     body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
+    if justification := pam_justification_html(case.results):
+        body += _card(justification)
     body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)
     body += _debug_tabs(case, index)
     return (f'<details class="case" data-status="{case.status}" data-text="{ui.esc(search)}">'
@@ -560,7 +563,7 @@ td.hm { width:26px; height:22px; border-radius:4px; }
 .bar-fill.accentbg { background:var(--accent); }
 .cell-text { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 .grid td .jv { min-width:420px; }
-""" + JSON_CSS + DETAILS_CSS
+""" + JSON_CSS + DETAILS_CSS + JUSTIFICATION_CSS
 
 _JS = """<script>
 document.addEventListener('click', function (e) {
