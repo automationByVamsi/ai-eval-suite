@@ -10,6 +10,8 @@ import streamlit as st
 from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting.dashboard_style import html
+from src.reporting.json_view import json_viewer, parse_json
+from src.reporting.metric_details import DETAILS_CSS, metric_details_html
 
 PAGE_SIZE = 25          # cases shown per page
 
@@ -66,7 +68,7 @@ def show_answer_column(case: CaseResult, col) -> None:
                                 {"HIGH": "good-soft", "MEDIUM": "warn-soft", "LOW": "bad-soft"}.get(conf, "plain")))
         html(f'<div class="card-label">Agent answer<span class="count">{"".join(meta)}</span></div>')
         if case.answer:
-            st.markdown(case.answer)
+            show_answer(case.answer)
         elif d.get("agent_error"):
             expected = (case.expected or {}).get("expected_error")
             html(f'<div class="note">The agent refused with an error'
@@ -125,7 +127,7 @@ def show_results_column(case: CaseResult, col, suite_checks: list | None) -> Non
                             }
                             for row in scenarios
                         ], hide_index=True)
-                        st.json(scenarios, expanded=False)
+                        json_viewer(scenarios, height=420)
         else:
             html('<div class="note">Not run: the case stopped before the judges (see the error above).</div>'
                  if case.error else '<div class="note">This suite runs no Evaluation metrics.</div>')
@@ -155,6 +157,11 @@ def show_debug_tabs(case: CaseResult) -> None:
                                        if k != "contexts"]),
                          hide_index=True, width="stretch", height=300)
             st.caption("Every field from fields.yaml for this case (make fields shows the same for a saved trace).")
+            names = [k for k in case.details if k != "contexts"]
+            chosen = st.selectbox("Open a field in full", ["—", *names],
+                                  key=f"field_{case.case_id}_{case.rep}_{id(case)}")
+            if chosen != "—":
+                show_value(case.details[chosen])
         else:
             st.caption("No fields saved for this case (older run, or the case errored before reading the trace).")
         if case.trace:
@@ -175,10 +182,29 @@ def show_debug_tabs(case: CaseResult) -> None:
         else:
             st.caption("No stage timings in this trace.")
     with case_tab:
-        st.json({"input": case.input, "expected": case.expected}, expanded=True)
+        json_viewer({"input": case.input, "expected": case.expected}, height=320, open_levels=3)
     with raw_tab:
-        st.json({"case_id": case.case_id, "rep": case.rep, "status": case.status, "error": case.error,
-                 "results": [r.__dict__ for r in case.results]}, expanded=False)
+        json_viewer({"case_id": case.case_id, "rep": case.rep, "status": case.status, "error": case.error,
+                     "results": [r.__dict__ for r in case.results]}, height=560, open_levels=2)
+
+
+def show_answer(answer: str) -> None:
+    """A JSON answer as a navigable tree, any other answer as Markdown."""
+    data = parse_json(answer)
+    if data is None:
+        st.markdown(answer)
+        return
+    st.caption("Structured output · open nodes, or use Find to jump to a key or value")
+    json_viewer(data, height=560)
+
+
+def show_value(value) -> None:
+    """One field in full: JSON as a tree, text as text."""
+    data = parse_json(value)
+    if data is not None:
+        json_viewer(data, height=440, open_levels=2)
+    else:
+        st.code(str(value), language=None, wrap_lines=True)
 
 
 PAM_METRICS = ("pam_decision_logic_correctness", "pam_reference_agreement")
@@ -194,7 +220,7 @@ def show_pam_case(case: CaseResult, key: str) -> None:
     widget_key = f"pam_{key}_{case.case_id}_{case.rep}"
     if st.checkbox("Show saved trace and pipeline details", key=f"{widget_key}_pipeline"):
         if case.answer:
-            st.code(case.answer[:4000], language="json")
+            show_answer(case.answer)
         show_debug_tabs(case)
 
 
@@ -209,25 +235,7 @@ def _show_m02(result) -> None:
     columns[2].metric("Defects", sum(counts.get(k, 0) for k in ("disagree", "pam_missing", "pam_conflict")))
     columns[3].metric("PAM only", counts.get("pam_only", 0))
     st.caption(result.reason)
-    if rows := detail.get("condition_comparison"):
-        st.dataframe([
-            {
-                "Athena rule": row["rule"],
-                "Outcome": row["outcome"],
-                "Closest PAM path": row["closest_pam_path"] or "—",
-                "Missing in PAM": ", ".join(row["missing_in_pam"]) or "—",
-                "Extra in PAM": ", ".join(row["extra_in_pam"]) or "—",
-                "No Domain Pack predicate": "; ".join(row["unexpressed"]) or "—",
-            }
-            for row in rows
-        ], hide_index=True, width="stretch")
-    if unconfirmed := detail.get("pam_paths_not_confirmed"):
-        st.warning("PAM paths no Athena rule confirmed: " + ", ".join(unconfirmed))
-    if skipped := detail.get("skipped_rules"):
-        st.caption("Athena rules left out: " + "; ".join(f"{row['id']}: {row['reason']}" for row in skipped))
-    if examples := detail.get("examples"):
-        with st.expander("Example input combinations by result"):
-            st.json(examples, expanded=False)
+    html(f"<style>{DETAILS_CSS}</style>" + metric_details_html(result))
 
 
 def _show_m01(case: CaseResult, result, key: str) -> None:
@@ -244,23 +252,12 @@ def _show_m01(case: CaseResult, result, key: str) -> None:
         st.warning(f"M01 used the saved PAM. Final agent response reported an error: {warning}")
     rows = detail.get("scenarios") or []
     if rows:
-        st.dataframe([
-            {
-                "Scenario": row["id"],
-                "Key validation": (row.get("validation_status") or "—").replace("_", " "),
-                "Result": row["status"].replace("_", " "),
-                "Expected": row.get("expected_outcome") or "—",
-                "PAM outcome": " / ".join(row["actual_outcome"]) if isinstance(row.get("actual_outcome"), list)
-                else row.get("actual_outcome") or "—",
-                "Reason": row.get("reason"),
-            }
-            for row in rows
-        ], hide_index=True, width="stretch", column_config={"Reason": st.column_config.TextColumn(width="large")})
+        html(f"<style>{DETAILS_CSS}</style>" + metric_details_html(result))
     widget_key = f"pam_{key}_{case.case_id}_{case.rep}"
     if st.checkbox("Show scenario diagnostics", key=f"{widget_key}_diagnostics") and rows:
         selected = st.selectbox("Scenario", list(range(len(rows))),
                                 format_func=lambda index: rows[index]["id"], key=f"{widget_key}_scenario")
-        st.json(rows[selected], expanded=False)
+        json_viewer(rows[selected], height=460, open_levels=3)
 
 
 def show_case_list(r: Run, key: str, status_filter: list | None, search: str) -> None:

@@ -120,6 +120,11 @@ def show_repetition(case: CaseResult) -> None:
     html(f'<div class="stat-line">{"".join(meta)}</div>')
     if case.error:
         html(f'<div class="problem-reason">{ui.esc(case.error)}</div>')
-    st.markdown(case.answer or "_No answer._")
+    if case.answer:
+        from src.reporting.dashboard_cases import show_answer
+
+        show_answer(case.answer)
+    else:
+        st.markdown("_No answer._")
     for note in [*(ui.as_list(d.get("caveats"))), *(ui.as_list(d.get("user_warnings")))]:
         st.caption(f":material/info: {note}")

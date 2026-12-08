@@ -24,6 +24,8 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
+from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
+from src.reporting.metric_details import DETAILS_CSS, metric_details_html
 from src.reporting.summary import summarise, time_split
 
 STATUS_KIND = {PASS: "good", FAIL: "bad", ERROR: "warn", SKIP: "muted"}
@@ -224,6 +226,7 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
     body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
+    body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)
     body += _debug_tabs(case, index)
     return (f'<details class="case" data-status="{case.status}" data-text="{ui.esc(search)}">'
             f'<summary>{summary}</summary><div class="case-body">{body}</div></details>')
@@ -247,7 +250,7 @@ def _answer_column(case: CaseResult) -> str:
         meta.append(ui.chip(f"confidence: {conf}",
                             {"HIGH": "good-soft", "MEDIUM": "warn-soft", "LOW": "bad-soft"}.get(conf, "plain")))
     if case.answer:
-        answer = f'<div class="md">{_markdown(case.answer)}</div>'
+        answer = _answer_html(case.answer)
     elif d.get("agent_error"):
         expected = (case.expected or {}).get("expected_error")
         answer = (f'<div class="note">The agent refused with an error'
@@ -302,9 +305,9 @@ def _results_column(case: CaseResult, run: Run) -> str:
 def _debug_tabs(case: CaseResult, index: int) -> str:
     """Pipeline fields, stage timings, the test case and the raw result, as small tabs."""
     d = case.details or {}
-    fields = ("".join(f'<tr><td class="mono">{ui.esc(k)}</td><td>{ui.esc(ui.short(v, 300))}</td></tr>'
+    fields = ("".join(f'<tr><td class="mono">{ui.esc(k)}</td><td>{_field_html(v)}</td></tr>'
                       for k, v in d.items() if k != "contexts") if d else "")
-    fields_body = (f'<div class="grid-wrap scroll"><table class="grid"><tr><th>field</th><th>value</th></tr>{fields}'
+    fields_body = (f'<div class="grid-wrap"><table class="grid"><tr><th>field</th><th>value</th></tr>{fields}'
                    '</table></div>' if fields else
                    '<div class="note">No fields saved for this case (older run, or the case errored before '
                    'reading the trace).</div>')
@@ -323,12 +326,11 @@ def _debug_tabs(case: CaseResult, index: int) -> str:
                           for k, v in stages.items() if isinstance(v, (int, float)))
     timing = timing or '<div class="note">No stage timings in this trace.</div>'
 
-    test_case = json.dumps({"input": case.input, "expected": case.expected}, indent=2, ensure_ascii=False,
-                           default=str)
-    raw = json.dumps({"case_id": case.case_id, "rep": case.rep, "status": case.status, "error": case.error,
-                      "results": [r.__dict__ for r in case.results]}, indent=2, ensure_ascii=False, default=str)
+    test_case = {"input": case.input, "expected": case.expected}
+    raw = json.loads(json.dumps({"case_id": case.case_id, "rep": case.rep, "status": case.status,
+                                 "error": case.error, "results": [r.__dict__ for r in case.results]}, default=str))
     tabs = [("Pipeline fields", fields_body), ("Stage timings", timing),
-            ("Test case", f"<pre>{ui.esc(test_case)}</pre>"), ("Raw result", f"<pre>{ui.esc(raw)}</pre>")]
+            ("Test case", json_block(test_case, open_levels=3)), ("Raw result", json_block(raw, open_levels=2))]
     group = f"c{index}"
     buttons = "".join(f'<button class="tab small{" on" * (i == 0)}" data-tab="{group}-{i}">{name}</button>'
                       for i, (name, _) in enumerate(tabs))
@@ -372,8 +374,10 @@ def _consistency(run: Run, consistency_rows: list[dict]) -> str:
                      + '<div class="caption">Highlighted rows changed between runs.</div>')
         body += '<div class="card-label" style="margin-top:14px">The answer in each run</div>'
         body += "".join(_card(f'<div class="stat-line">{ui.chip(f"Run {c.rep + 1}", "accent")}'
-                              f'{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}</div>'
-                              f'<div class="md">{_markdown(c.answer) if c.answer else "<em>No answer.</em>"}</div>')
+                              f'{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}'
+                              + "".join(ui.chip(f"{ui.label(r.name)}: {r.status}", STATUS_KIND.get(r.status, "muted") + "-soft")
+                                        for r in ui.split(c)[0])
+                              + f'</div>{_answer_html(c.answer) if c.answer else "<em>No answer.</em>"}')
                         for c in reps)
         out.append(f'<details class="case"{" open" * (not ok)}><summary><span class="st '
                    f'{"good" if ok else "bad"}">{"CONSISTENT" if ok else "INCONSISTENT"}</span><b>'
@@ -412,6 +416,24 @@ def _baseline(run: Run) -> str:
 
 
 # --- helpers -------------------------------------------------------------------------------------
+
+def _answer_html(answer: str) -> str:
+    """A JSON answer as a navigable tree, any other answer as Markdown."""
+    data = parse_json(answer)
+    if data is not None:
+        return '<div class="caption" style="margin:0 0 6px">Structured output · open nodes or use Find</div>' + \
+            json_block(data, open_levels=1)
+    return f'<div class="md">{_markdown(answer)}</div>'
+
+
+def _field_html(value: Any) -> str:
+    """A pipeline field in full: JSON as a tree, long text in a scroll box."""
+    data = parse_json(value)
+    if data is not None:
+        return json_block(data, open_levels=0 if len(json.dumps(data, default=str)) > 400 else 2)
+    text = str(value)
+    return f'<div class="cell-text">{ui.esc(text)}</div>' if len(text) > 300 else ui.esc(text)
+
 
 def _card(inner: str) -> str:
     return f'<div class="card">{inner}</div>'
@@ -529,7 +551,9 @@ td.hm { width:26px; height:22px; border-radius:4px; }
 .legend .dot.hm { width:12px; height:12px; }
 .tbar { display:grid; grid-template-columns:220px 1fr 70px; gap:10px; align-items:center; font-size:12px; }
 .bar-fill.accentbg { background:var(--accent); }
-"""
+.cell-text { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
+.grid td .jv { min-width:420px; }
+""" + JSON_CSS + DETAILS_CSS
 
 _JS = """<script>
 document.addEventListener('click', function (e) {
@@ -559,5 +583,5 @@ document.addEventListener('click', function (e) {
   boxes.forEach(function (b) { b.addEventListener('change', apply); });
   search.addEventListener('input', apply);
 })();
-</script>"""
+</script>""" + JSON_JS
 
