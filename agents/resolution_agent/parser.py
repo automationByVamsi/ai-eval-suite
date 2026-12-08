@@ -61,5 +61,5 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
     if not pending.exists() and draft_missing:
         write_draft(trace, pending, scope, issue=expected.get("pam_issue"))
     if pending.is_file():
-        raise ConfigError(f"Awaiting rule review. Review {pending} and save the approved key to {reviewed}.")
-    raise ConfigError("No matching reviewed PAM answer key. Run with PAM_DRAFT=1 and JUDGES=1 to prepare a draft.")
+        return _read_key(trace, pending, scope)
+    raise ConfigError("No matching PAM answer key. Run with PAM_DRAFT=1 and JUDGES=1 to prepare a draft.")

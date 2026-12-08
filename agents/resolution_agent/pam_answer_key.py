@@ -15,7 +15,7 @@ from src.utils.adk_trace import state
 from .pam_metric import OUTCOMES
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 
 
 def _text(value):
@@ -104,8 +104,8 @@ def draft(trace, scope, generate, *, issue=None):
         "rules": rules,
         "scenarios": [
             {**{field: scenario.get(field) for field in (
-                "id", "rule_id", "description", "predicates", "expected_outcome", "critical", "gaps"
-            )}, "validation_status": "pending"}
+                "id", "rule_id", "description", "predicates", "expected_outcome", "critical", "gaps", "condition_predicates"
+            )}, "validation_status": "generated"}
             for scenario in scenarios
         ],
     }
@@ -130,7 +130,7 @@ def cache_files(trace, scope, folder: Path) -> tuple[Path, Path]:
     _, _, manifest = _context(trace)
     prefix = re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")[:48] or "scope"
     stem = f"{prefix}-{_hash([scope, manifest])[:16]}"
-    return folder / f"{stem}.draft.json", folder / f"{stem}.reviewed.json"
+    return folder / f"{stem}.v{PROMPT_VERSION}.draft.json", folder / f"{stem}.reviewed.json"
 
 
 def write_draft(trace, output: Path, scope: str, *, issue: str | None = None) -> None:
@@ -174,19 +174,39 @@ def reviewed_scenarios(trace, key, scope):
         raise ConfigError("PAM answer-key scope differs from expected.pam_scope.")
     if key.get("manifest") != manifest:
         raise StaleAnswerKey("PAM answer key is stale: Athena pages or the Domain Pack changed. Review a new draft.")
+    automated = not _text(key.get("reviewed_by"))
+    if automated and key.get("prompt_version") != PROMPT_VERSION:
+        raise StaleAnswerKey("PAM answer key needs regeneration with the current source checks.")
     if (
-        not _text(key.get("reviewed_by")) or type(key.get("key_version")) is not int
+        type(key.get("key_version")) is not int
         or key["key_version"] < 1
     ):
-        raise ConfigError("PAM answer key requires a reviewer and a positive integer key_version.")
+        raise ConfigError("PAM answer key requires a positive integer key_version.")
     rules, scenarios = key.get("rules"), key.get("scenarios")
-    _validate(rules, scenarios, pages, vocabulary, reviewed=True)
+    _validate(rules, scenarios, pages, vocabulary, reviewed=not automated)
     rules_by_id = {rule["id"]: rule for rule in rules}
-    return [
-        {**scenario, "athena_doc_id": rules_by_id[scenario["rule_id"]]["sources"][0]["doc_id"],
-         "athena_section": rules_by_id[scenario["rule_id"]]["sources"][0]["section"]}
-        for scenario in scenarios
-    ]
+    result = []
+    for scenario in scenarios:
+        rule = rules_by_id[scenario["rule_id"]]
+        source = rule["sources"][0]
+        row = {**scenario, "athena_doc_id": source["doc_id"], "athena_section": source["section"]}
+        if automated:
+            gaps = [*rule["gaps"], *scenario["gaps"]]
+            mappings = scenario.get("condition_predicates")
+            if scenario["expected_outcome"] is None:
+                gaps.append("Athena does not establish a usable expected outcome.")
+            elif not gaps:
+                for condition in (*rule["conditions"], *rule["exclusions"], *rule["exceptions"]):
+                    slots = mappings.get(condition) if isinstance(mappings, dict) else None
+                    if not isinstance(slots, list) or not slots or not all(
+                        isinstance(slot, str) and slot in scenario["predicates"] for slot in slots
+                    ):
+                        gaps.append(f"No assigned predicate for Athena condition: {condition}")
+            row.update(validation_status="source_checked" if not gaps else "unscorable", gaps=gaps)
+            # Generated keys cannot add aliases to the PAM's vocabulary.
+            row.pop("predicate_mappings", None)
+        result.append(row)
+    return result
 
 
 def _index(items, kind):

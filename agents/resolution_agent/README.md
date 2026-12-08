@@ -56,9 +56,7 @@ make dashboard
 
 The metric uses the standalone trace's `state.procedure_application_model`. The
 `pam` suite reads the answer key in `testdata/pam/` and reuses the saved `sanity` traces.
-The bundled TC_001 scenario is illustrative and reports incomplete until an independent
-reviewer approves the Athena rule, fills in its document ID and section, and verifies
-the predicate assignments and expected outcome. Set `validation_status` to `approved` in the JSON case after review.
+The bundled TC_001 example uses the automated answer-key workflow below.
 
 Enter each rule under `expected.pam_scenarios` with a unique `id`, a boolean `critical`,
 and `predicates` keyed by the corresponding PAM slot. An optional `predicate_mappings`
@@ -84,20 +82,16 @@ Set `expected.pam_scope` in each PAM case to the procedure scope. You can also s
 of the trace issue. Omit `OFFLINE=1` to call the agents and draft from the new trace
 in the same run.
 
-With `PAM_DRAFT=1` and LLM calls enabled, the suite drafts only when no matching
-reviewed key or pending draft exists. It writes the draft under `outputs/pam-keys/`
-and reports **Awaiting rule review** with both the draft path and the reviewed-key
-destination. Review the rules and scenarios as described below, then save a copy
-at the reported `.reviewed.json` path. Replay the same trace:
+With `PAM_DRAFT=1` and LLM calls enabled, the suite derives a key only when no
+matching key exists. It saves the key under `outputs/pam-keys/` and scores it in
+the same run. Citation passages, Domain Pack values, and condition assignments are
+checked automatically. Scenarios with missing outcomes or assignments are reported
+as non-evaluable, while scorable scenarios still run. Full coverage remains required
+for a passing verdict.
 
-```sh
-make run AGENT=resolution_agent SUITE=pam CASE=TC_001 OFFLINE=1 JUDGES=0
-```
-
-The run automatically picks up the reviewed key. Cases with the same scope, Athena
-page snapshots, and Domain Pack share a draft and reviewed key. A different source
-snapshot produces a different key. `JUDGES=0` suppresses automatic CorteX drafting,
-even with `PAM_DRAFT=1`, while still allowing reviewed-key scoring.
+Cases with the same scope, Athena page snapshots, and Domain Pack reuse the cached
+key. A different source snapshot or extraction prompt version requires regeneration.
+`JUDGES=0` suppresses new CorteX calls while still allowing scoring with an existing key.
 
 ### Generate a draft explicitly
 
@@ -116,29 +110,21 @@ uv run --frozen python -m src pam-draft \
   --out outputs/pam-keys/debit-card-insufficient-funds-v1.draft.json
 ```
 
-1. Copy the draft to an answer-key file. Review each selected rule against its cited Athena
-   page and section. Resolve any mapping gaps before approval. Give each scenario accurate
-   hypothetical predicates, outcome, and criticality. Remove unselected candidates from the
-   reviewed key, and leave unresolved candidates in the draft.
-2. Set `reviewed_by` on the key and `validation_status: "approved"` on every selected scenario.
-   Increment `key_version` for revisions. Preserve the generated `manifest` so the scorer can
-   check that the key still applies. If a dynamically named PAM slot needs a reviewed mapping,
-   add `predicate_mappings` to the approved scenario as an object mapping that slot to one of
-   the scenario's assigned predicate names.
-3. In the PAM test case, replace inline `expected.pam_scenarios` with the key selection below.
-   Paths are relative to the repository root or absolute.
+To select a key prepared by the explicit command, replace inline
+`expected.pam_scenarios` with the following. Paths are relative to the repository
+root or absolute.
 
 ```json
 {
   "expected": {
     "pam_scope": "debit-card-insufficient-funds",
-    "pam_answer_key": "outputs/pam-keys/debit-card-insufficient-funds-v1.reviewed.json"
+    "pam_answer_key": "outputs/pam-keys/debit-card-insufficient-funds-v1.draft.json"
   }
 }
 ```
 
 Run the same offline `pam` suite. It records the chosen key and version in case details
-and uses the reviewed scenarios without a CorteX call. Another case can select the same
+and uses the source-checked scenarios without a CorteX call. Another case can select the same
 key if its procedure scope, retrieved page set and content, and Domain Pack match. A
-changed page set or pack requires a new draft and review. Keep keys containing internal
+changed page set or pack requires a new extraction. Keep keys containing internal
 page text in your approved workspace. The example `outputs/pam-keys/` is git-ignored.

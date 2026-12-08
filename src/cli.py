@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     draft = commands.add_parser("pam-draft", help="draft Athena rules from a saved Resolution Agent trace using CorteX")
     draft.add_argument("--trace", required=True, help="saved standalone Resolution Agent trace JSON")
     draft.add_argument("--scope", required=True, help="stable business scope for the answer key")
-    draft.add_argument("--out", required=True, help="write the pending draft to this new JSON file")
+    draft.add_argument("--out", required=True, help="write the generated answer key to this new JSON file")
     draft.add_argument("--issue", help="generalized issue statement to send in place of the trace statement")
 
     new = commands.add_parser("new-agent", help="create agents/<name>/ from the template")
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         from agents.resolution_agent.pam_answer_key import save_draft
 
         save_draft(Path(args.trace), Path(args.out), args.scope, issue=args.issue)
-        print(f"Draft saved for review at {args.out}")
+        print(f"Generated answer key saved at {args.out}")
         return 0
 
     if args.command == "list":

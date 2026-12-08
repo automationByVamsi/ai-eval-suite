@@ -40,8 +40,8 @@ def explain_case_error(error: str) -> tuple[str, str]:
     if text.startswith("awaiting rule review"):
         return ("Awaiting rule review",
                 "Review the draft at the path shown and save the approved key. Replay the same trace with OFFLINE=1.")
-    if text.startswith("no matching reviewed pam answer key"):
-        return ("Reviewed PAM answer key needed",
+    if text.startswith(("no matching pam answer key", "no matching reviewed pam answer key")):
+        return ("PAM answer key needed",
                 "To prepare a draft from the saved trace, run the PAM suite with OFFLINE=1 PAM_DRAFT=1 JUDGES=1.")
     if "no saved trace" in text:
         return ("No saved trace to replay",
@@ -71,6 +71,9 @@ def explain_result_error(result: Result) -> tuple[str, str]:
                 "A function in the agent's lookups.py failed (the message names it and the id). Check its "
                 "settings — usually credentials in env/.env — and the network. OFFLINE=1 still looks up ids "
                 "it has never saved. Suites whose judges and checks don't read the field never look it up.")
+    if result.engine == "deterministic":
+        return (f"{label(result.name)} could not score all scenarios",
+                "See the scenario details for missing Athena outcomes or predicate mappings.")
     if result.kind == "judge":
         return (f"The {label(result.name)} judge could not score this case",
                 "Usually the judge's own LLM call failed (credentials, network, rate limit): run make "

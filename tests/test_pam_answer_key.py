@@ -39,7 +39,7 @@ def reply():
         "scenarios": [{
             "id": "S1", "rule_id": "R1", "description": "Third party routes to alternate procedure",
             "critical": True, "predicates": {"third_party": True}, "expected_outcome": "drop_to_bau",
-            "gaps": [], "validation_status": "approved",
+            "gaps": [], "validation_status": "approved", "condition_predicates": {"Third party": ["third_party"]},
         }],
     }
 
@@ -59,9 +59,8 @@ def test_draft_input_and_review_gate(trace, reply):
         return json.dumps(reply)
 
     key = draft(trace, "debit", generate, issue="General issue")
-    assert key["scenarios"][0]["validation_status"] == "pending"
-    with pytest.raises(ConfigError, match="requires a reviewer"):
-        reviewed_scenarios(trace, key, "debit")
+    assert key["scenarios"][0]["validation_status"] == "generated"
+    assert reviewed_scenarios(trace, key, "debit")[0]["validation_status"] == "source_checked"
     scenarios = reviewed_scenarios(trace, approve(key), "debit")
     assert scenarios[0]["athena_doc_id"] == "101"
 
@@ -117,7 +116,6 @@ def test_reviewed_key_runs_in_existing_offline_suite(trace, reply, tmp_path, mon
 
 def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
     from agents.resolution_agent.pam_answer_key import cache_files
-    from src.reporting.dashboard_parts import explain_case_error
 
     class CorteX:
         calls = 0
@@ -148,20 +146,14 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
         return run_suite("resolution_agent", "pam", offline=True, **kwargs)
 
     result = run(judges=False, draft_missing=True)
-    assert all(case.error.startswith("No matching reviewed PAM answer key") for case in result.cases)
+    assert all(case.error.startswith("No matching PAM answer key") for case in result.cases)
     assert model.calls == 0
 
-    pending, reviewed = cache_files(trace, "debit", tmp_path / "pam-keys")
+    generated, _ = cache_files(trace, "debit", tmp_path / "pam-keys")
     for kwargs in ({"draft_missing": True}, {"draft_missing": True}, {"judges": False}):
         result = run(**kwargs)
-        assert len(result.cases) == 2
-        for case in result.cases:
-            assert explain_case_error(case.error)[0] == "Awaiting rule review"
-            assert str(pending) in case.error and str(reviewed) in case.error
-    assert model.calls == 1
-
-    reviewed.write_text(json.dumps(approve(json.loads(pending.read_text()))))
-    assert run(judges=False).passed
+        assert len(result.cases) == 2 and result.passed
+        assert all(case.details["pam_answer_key"]["path"] == str(generated) for case in result.cases)
     assert model.calls == 1
 
     trace["raw_events"][0]["actions"]["stateDelta"]["procedure_documents"][0]["content"] += "\nNew guidance."
@@ -169,5 +161,21 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
     new_pending, _ = cache_files(trace, "debit", tmp_path / "pam-keys")
     result = run(draft_missing=True)
     assert result.cases[0].status == "pass"
-    assert str(new_pending) in result.cases[1].error
+    assert result.cases[1].details["pam_answer_key"]["path"] == str(new_pending)
+    assert result.cases[1].status == "pass"
     assert model.calls == 2
+
+
+def test_automatic_scoring_preserves_unmapped_conditions(trace, reply):
+    from agents.resolution_agent.pam_metric import evaluate
+
+    complete = reply["scenarios"][0]
+    reply["scenarios"].append({**complete, "id": "S2", "condition_predicates": {}})
+    reply["scenarios"].append({**complete, "id": "S3", "expected_outcome": None})
+    key = draft(trace, "debit", lambda _: json.dumps(reply))
+    scenarios = reviewed_scenarios(trace, key, "debit")
+    pam = trace["raw_events"][0]["actions"]["stateDelta"]["procedure_application_model"]
+    status, score, _, details = evaluate({"answer": pam, "expected_answer": scenarios}, 0.95)
+    assert status == "error" and score == 1.0 and details["non_evaluable"] == 2
+    assert "No assigned predicate" in details["scenarios"][1]["reason"]
+    assert "usable expected outcome" in details["scenarios"][2]["reason"]

@@ -1,4 +1,4 @@
-"""Score PAM decision paths against independently approved Athena scenarios."""
+"""Score PAM decision paths against Athena-derived scenarios."""
 
 from __future__ import annotations
 
@@ -79,11 +79,14 @@ def _evaluate_scenario(paths: list, scenario: dict) -> dict:
         "predicates": predicates,
         "predicate_mappings": mappings,
         "critical": scenario.get("critical"),
+        "validation_status": scenario.get("validation_status"),
         "actual_outcome": None,
         "matched_paths": [],
         "unresolved_paths": [],
     }
-    if scenario.get("validation_status") != "approved":
+    if scenario.get("validation_status") == "unscorable":
+        return _verdict(row, "non_evaluable", " ".join(scenario.get("gaps") or ["No scorable Athena outcome."]))
+    if scenario.get("validation_status") not in ("approved", "source_checked"):
         return _verdict(row, "non_evaluable", "Athena rule is pending independent approval.")
     if (
         not all(isinstance(row[key], str) and row[key].strip() for key in ("athena_doc_id", "athena_section"))
