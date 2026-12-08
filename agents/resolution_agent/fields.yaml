@@ -1,3 +1,4 @@
 fields:
   resolution_result: state.resolution_agent_result
   procedure_application_model: state.procedure_application_model
+  pam_domain_predicates: state.domain_pack.predicates

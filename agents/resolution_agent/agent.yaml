@@ -26,6 +26,7 @@ metrics:
     threshold: 0.95
     answer: procedure_application_model
     expected_answer: pam_scenarios
+    contexts: pam_domain_predicates
 
 suites:
   pam:

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
+from itertools import product
 from typing import Any
 
 from src.core.results import ERROR, FAIL, PASS
 
 OUTCOMES = {"upheld", "not_upheld", "drop_to_bau"}
 OPERATORS = {"equals", "not_equals", "in", "not_in"}
+MAX_UNKNOWN_BOOLEANS = 8
+MISSING_PREDICATE = "Missing or unmapped predicate value for "
 
 
 def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
@@ -27,7 +30,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         if scenario["id"] in seen:
             return ERROR, None, "Athena scenario IDs must be unique.", {}
         seen.add(scenario["id"])
-        rows.append(_evaluate_scenario(pam["decision_paths"], scenario))
+        rows.append(_evaluate_scenario(pam["decision_paths"], scenario, values.get("contexts")))
 
     counts = Counter(row["status"] for row in rows)
     diagnostics = Counter(row["diagnostic"] for row in rows)
@@ -58,16 +61,16 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         "conflicting_outcomes": diagnostics["conflicting_outcomes"],
         "missing_applicable_paths": diagnostics["missing_applicable_path"],
         "unmapped_predicates": sorted({
-            issue.removeprefix("Missing or unmapped predicate value for ")
+            issue.removeprefix(MISSING_PREDICATE)
             for row in rows for path in row["unresolved_paths"] for issue in path["issues"]
-            if issue.startswith("Missing or unmapped predicate value for ")
+            if row["status"] == "non_evaluable" and issue.startswith(MISSING_PREDICATE)
         }),
         "scenarios": rows,
         "validation_counts": dict(Counter(row["validation_status"] for row in rows)),
     }
 
 
-def _evaluate_scenario(paths: list, scenario: dict) -> dict:
+def _evaluate_scenario(paths: list, scenario: dict, definitions: dict | None = None) -> dict:
     expected = scenario.get("expected_outcome")
     predicates = scenario.get("predicates")
     mappings = scenario.get("predicate_mappings", {})
@@ -128,6 +131,8 @@ def _evaluate_scenario(paths: list, scenario: dict) -> dict:
     if any(
         not outcomes or path.get("outcome") != outcomes[0] for path in row["unresolved_paths"]
     ):
+        if completed := _check_boolean_completions(paths, scenario, row, definitions):
+            return completed
         return _verdict(row, "non_evaluable", "At least one potentially applicable path could not be evaluated.")
     if not outcomes:
         return _verdict(row, "fail", "No applicable decision path.", "missing_applicable_path")
@@ -135,6 +140,48 @@ def _evaluate_scenario(paths: list, scenario: dict) -> dict:
     if outcomes[0] != expected:
         return _verdict(row, "fail", "Applicable outcome differs from Athena expectation.")
     return _verdict(row, "pass", "Applicable outcome matches Athena expectation.")
+
+
+def _check_boolean_completions(paths: list, scenario: dict, row: dict, definitions: dict | None) -> dict | None:
+    """Score a partial scenario only when every Boolean completion has the same outcome."""
+    if not isinstance(definitions, dict):
+        return None
+    missing = set()
+    for path in row["unresolved_paths"]:
+        for issue in path["issues"]:
+            if not issue.startswith(MISSING_PREDICATE):
+                return None
+            slot = issue.removeprefix(MISSING_PREDICATE)
+            key = row["predicate_mappings"].get(slot, slot)
+            definition = definitions.get(key)
+            if not isinstance(definition, dict) or definition.get("value_type") != "boolean":
+                return None
+            missing.add(key)
+    if not 0 < len(missing) <= MAX_UNKNOWN_BOOLEANS:
+        return None
+
+    keys = sorted(missing)
+    outcomes = set()
+    matched = set()
+    for combination in product((False, True), repeat=len(keys)):
+        assignments = {**row["predicates"], **dict(zip(keys, combination))}
+        result = _evaluate_scenario(paths, {**scenario, "predicates": assignments})
+        actual = result["actual_outcome"]
+        if not isinstance(actual, str) or not result["matched_paths"]:
+            return None
+        outcomes.add(actual)
+        if len(outcomes) != 1:
+            return None
+        matched.update(str(path["path_id"]) for path in result["matched_paths"])
+    outcome = next(iter(outcomes))
+    row["actual_outcome"] = outcome
+    row["boolean_completion"] = {
+        "predicates": keys, "combinations": 2 ** len(keys), "path_ids": sorted(matched),
+    }
+    correct = outcome == row["expected_outcome"]
+    comparison = "matches" if correct else "differs from"
+    return _verdict(row, "pass" if correct else "fail",
+                    f"All {2 ** len(keys)} Boolean completions produce {outcome}, which {comparison} Athena expectation.")
 
 
 def _verdict(row: dict, status: str, reason: str, diagnostic: str = "") -> dict:
@@ -157,7 +204,7 @@ def _condition(condition: Any, predicates: dict, mappings: dict) -> bool | str:
     key = mappings.get(slot, slot)
     assigned = predicates.get(key)
     if not _scalar(assigned):
-        return f"Missing or unmapped predicate value for {slot}"
+        return f"{MISSING_PREDICATE}{slot}"
     matches = _encoded(assigned) in {_encoded(value) for value in values}
     return not matches if operator in {"not_in", "not_equals"} else matches
 

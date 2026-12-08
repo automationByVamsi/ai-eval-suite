@@ -107,3 +107,38 @@ def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch, pi
     assert (result.status, result.engine, result.score) == (PASS, "deterministic", 1.0)
     assert result.details["scenarios"][0]["actual_outcome"] == "not_upheld"
     assert run.cases[0].details.get("pam_trace_warning") == pipeline_error
+
+
+@pytest.mark.parametrize(("fallback_outcome", "expected_outcome", "status"), [
+    ("drop_to_bau", "drop_to_bau", PASS),
+    ("drop_to_bau", "upheld", FAIL),
+    ("upheld", "drop_to_bau", ERROR),
+    (None, "drop_to_bau", ERROR),
+])
+def test_partial_boolean_completions(fallback_outcome, expected_outcome, status):
+    paths = [path("drop_to_bau", [condition("third_party")], path_id="third-party")]
+    if fallback_outcome:
+        paths.append(path(fallback_outcome, [condition("third_party", values=["false"]),
+                                            condition("repeat")], path_id="repeat"))
+    actual, _, _, details = evaluate({
+        "answer": {"decision_paths": paths},
+        "expected_answer": [scenario(predicates={"repeat": True}, expected_outcome=expected_outcome)],
+        "contexts": {"third_party": {"value_type": "boolean"}, "repeat": {"value_type": "boolean"}},
+    }, 0.95)
+    assert actual == status
+    if status in (PASS, FAIL):
+        assert details["scenarios"][0]["boolean_completion"] == {
+            "predicates": ["third_party"], "combinations": 2, "path_ids": ["repeat", "third-party"],
+        }
+    else:
+        assert details["scenarios"][0]["actual_outcome"] is None
+
+
+def test_boolean_completions_require_domain_pack_types():
+    paths = [path(conditions=[condition("unknown")]), path(conditions=[condition("unknown", values=["false"])])]
+    status, score, _, _ = evaluate({
+        "answer": {"decision_paths": paths},
+        "expected_answer": [scenario()],
+        "contexts": {"unknown": {"value_type": "enum"}},
+    }, 0.95)
+    assert (status, score) == (ERROR, None)

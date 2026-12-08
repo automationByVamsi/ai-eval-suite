@@ -70,7 +70,11 @@ Enter each rule under `expected.pam_scenarios` with a unique `id`, a boolean `cr
 and `predicates` keyed by the corresponding PAM slot. An optional `predicate_mappings`
 object can map a PAM slot ID to a reviewed scenario predicate key. Supported operators are
 `equals`, `not_equals`, `in`, and `not_in`. Conditions in a path are evaluated together.
-Unknown values or operators on potentially applicable paths make the scenario non-evaluable.
+For partial inputs, M01 can check all completions of up to eight missing predicates
+defined as Boolean in the Domain Pack. It scores the scenario when every completion
+has an applicable path and produces the same outcome. The report records the
+number of completions and possible path IDs. Unsupported or unresolved cases remain
+non-evaluable.
 
 The score is the proportion of evaluable scenarios with the expected outcome. Pass
 requires a score of at least 95%, full scenario coverage, and zero critical failures.

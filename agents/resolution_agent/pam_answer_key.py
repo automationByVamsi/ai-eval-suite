@@ -15,7 +15,7 @@ from src.utils.adk_trace import state
 from .pam_metric import OUTCOMES
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 4
+PROMPT_VERSION = 5
 JUDGE_VERSION = 1
 JUDGE_CHECKS = {"relevance", "grounding", "completeness", "mapping", "outcome"}
 

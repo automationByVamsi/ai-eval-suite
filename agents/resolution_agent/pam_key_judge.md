@@ -7,6 +7,8 @@ For each supplied scenario decide these five checks:
 - relevance: this test is applicable to the issue and treatment strategy.
 - grounding: the cited guidance supports the rule as stated.
 - completeness: all material conditions, exclusions and exceptions are captured.
+  For a scenario targeting one referral, check that hypothetical facts isolate it
+  from other earlier referrals described in Athena where the Domain Pack allows.
 - mapping: the meanings AND values of assigned predicates actually express those
   conditions. Absence of a service issue does not prove absence of bank error.
 - outcome: the expected code follows from Athena and the Domain Pack definition.

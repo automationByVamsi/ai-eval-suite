@@ -11,7 +11,7 @@
 judge_temperature: 0.0          # every judge's LLM; scores at different temperatures are not comparable
 
 pam_decision_logic_correctness:
-  needs: [answer, expected_answer]
+  needs: [answer, expected_answer, contexts]
   deterministic: agents.resolution_agent.pam_metric.evaluate
 
 relevance:

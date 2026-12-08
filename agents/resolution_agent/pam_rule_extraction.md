@@ -27,6 +27,13 @@ destination and map it to a Domain Pack outcome only if the definition covers th
 handoff. In particular, use `drop_to_bau` for an explicit exit from this treatment
 strategy when its definition covers cases the strategy cannot resolve. Do not use
 it merely because a scenario needs more investigation within the same strategy.
+Isolate each routing scenario: use Athena's scope, exclusions, and referral
+guidance to identify other routes that could apply first. Where the Domain Pack
+can express them, give those competing routes explicit inactive values as
+hypothetical facts. For example, if the procedure first refers third-party
+complaints elsewhere, a test of a later route can explicitly describe a complaint
+raised by the customer. Cite the applicable guidance. Do not infer that a fact
+is false merely because it was omitted, and avoid assigning unrelated predicates.
 
 For each scenario with a proposed outcome, provide `condition_predicates`, an
 object whose keys are the exact strings in the linked rule's `conditions`,
