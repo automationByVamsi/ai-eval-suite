@@ -5,13 +5,18 @@ from pathlib import Path
 
 from src.core import paths
 from src.core.exceptions import ConfigError
+from src.utils.adk_trace import state
 
 from agents.resolution_agent.pam_answer_key import StaleAnswerKey, cache_files, reviewed_scenarios, write_draft
 
 
 def parse(trace, case):
     if error := trace.get("pipeline_error"):
-        raise ValueError(error)
+        raise ConfigError(error)
+    return _case_fields(trace, case)
+
+
+def _case_fields(trace, case):
     expected = case.get("expected", {})
     if "pam_answer_key" not in expected:
         return {"pam_scenarios": expected.get("pam_scenarios")}
@@ -37,29 +42,37 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
     if "pam_decision_logic_correctness" not in metrics:
         return parse(trace, case)
 
+    warning = {}
+    if error := trace.get("pipeline_error"):
+        pam = state(trace, "procedure_application_model")
+        decision_paths = pam.get("decision_paths") if isinstance(pam, dict) else None
+        if set(metrics) != {"pam_decision_logic_correctness"} or not isinstance(decision_paths, list) or not decision_paths:
+            raise ConfigError(error)
+        warning = {"pam_trace_warning": error}
+
     expected = case.get("expected", {})
     scope = expected.get("pam_scope")
     try:
-        fields = parse(trace, case)
+        fields = _case_fields(trace, case)
     except (FileNotFoundError, StaleAnswerKey):
         if not scope:
             raise
         fields = {}
     if "pam_answer_key" in fields:
-        return fields
+        return {**fields, **warning}
     inline = fields.get("pam_scenarios")
     if isinstance(inline, list) and any(
         isinstance(scenario, dict) and scenario.get("validation_status") == "approved" for scenario in inline
     ):
-        return fields
+        return {**fields, **warning}
     if not scope and not draft_missing:
-        return fields
+        return {**fields, **warning}
 
     pending, reviewed = cache_files(trace, scope, paths.OUTPUTS_DIR / "pam-keys")
     if reviewed.is_file():
-        return _read_key(trace, reviewed, scope)
+        return {**_read_key(trace, reviewed, scope), **warning}
     if not pending.exists() and draft_missing:
         write_draft(trace, pending, scope, issue=expected.get("pam_issue"))
     if pending.is_file():
-        return _read_key(trace, pending, scope)
+        return {**_read_key(trace, pending, scope), **warning}
     raise ConfigError("No matching PAM answer key. Run with PAM_DRAFT=1 and JUDGES=1 to prepare a draft.")

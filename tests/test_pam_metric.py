@@ -78,7 +78,8 @@ def test_missing_or_malformed_pam(pam):
     assert evaluate({"answer": pam, "expected_answer": [scenario()]}, 0.95)[:2] == (ERROR, None)
 
 
-def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pipeline_error", [None, "Resolution Agent returned an error in resolution_agent_result"])
+def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch, pipeline_error):
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
     trace = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
     trace.parent.mkdir(parents=True)
@@ -86,6 +87,7 @@ def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch):
         return {"actions": {"stateDelta": {"procedure_application_model": {"decision_paths": [decision]}}}}
 
     trace.write_text(json.dumps({
+        "pipeline_error": pipeline_error,
         "raw_events": [event(path())],
         "complaints_workflow": {"raw_events": [event(path("upheld"))]},
     }))
@@ -104,3 +106,4 @@ def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch):
     (result,) = load_run(run.folder).cases[0].results
     assert (result.status, result.engine, result.score) == (PASS, "deterministic", 1.0)
     assert result.details["scenarios"][0]["actual_outcome"] == "not_upheld"
+    assert run.cases[0].details.get("pam_trace_warning") == pipeline_error

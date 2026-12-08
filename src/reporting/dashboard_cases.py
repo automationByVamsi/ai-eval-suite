@@ -191,6 +191,8 @@ def show_pam_case(case: CaseResult, result, key: str) -> None:
     columns[2].metric("Failed", detail.get("failed", 0))
     columns[3].metric("Not scored", detail.get("non_evaluable", 0))
     st.caption(result.reason)
+    if warning := case.details.get("pam_trace_warning"):
+        st.warning(f"M01 used the saved PAM. Final agent response reported an error: {warning}")
     rows = detail.get("scenarios") or []
     if rows:
         st.dataframe([
