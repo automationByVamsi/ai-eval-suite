@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,11 +15,13 @@ from src.core.exceptions import ConfigError
 from src.utils.adk_trace import state
 
 from .pam_metric import OUTCOMES
+from .pam_reference import _all, _domains
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 6
+PROMPT_VERSION = 7
 JUDGE_VERSION = 2
 JUDGE_CHECKS = {"relevance", "grounding", "completeness", "mapping", "outcome"}
+DRAFT_ATTEMPTS = 3
 CONDITION_OPERATORS = {"equals", "not_equals", "in", "not_in", "greater_than", "less_than"}
 
 
@@ -93,15 +96,26 @@ def draft(trace, scope, generate, *, issue=None):
         raise ConfigError("A nonempty procedure scope is required.")
     data = _source_input(trace, scope, pages, vocabulary, issue)
     prompt = Path(__file__).with_name("pam_rule_extraction.md").read_text(encoding="utf-8")
-    try:
-        reply = json.loads(generate(prompt + "\n\nINPUT JSON\n" + json.dumps(data, ensure_ascii=False)))
-    except (ValueError, TypeError):
-        raise ConfigError("CorteX did not return a valid JSON rule draft.") from None
-    if not isinstance(reply, dict):
-        raise ConfigError("Expected a JSON object containing rules and scenarios.")
-
-    rules, scenarios = reply.get("rules"), reply.get("scenarios")
-    _validate(rules, scenarios, pages, vocabulary, reviewed=False, structured=True)
+    source = "\n\nINPUT JSON\n" + json.dumps(data, ensure_ascii=False)
+    correction = ""
+    for _ in range(DRAFT_ATTEMPTS):
+        try:
+            reply = json.loads(generate(prompt + correction + source))
+        except (ValueError, TypeError):
+            raise ConfigError("CorteX did not return a valid JSON rule draft.") from None
+        if not isinstance(reply, dict):
+            raise ConfigError("Expected a JSON object containing rules and scenarios.")
+        rules, scenarios = reply.get("rules"), reply.get("scenarios")
+        _validate(rules, scenarios, pages, vocabulary, reviewed=False, structured=True)
+        uncovered = uncovered_combinations(rules, vocabulary["predicates"])
+        if not uncovered:
+            break
+        correction = "\n\nCOMPLETENESS CORRECTION\n" + _describe_uncovered(uncovered)
+    else:
+        raise IncompleteAnswerKey(
+            f"The drafted answer key is incomplete after {DRAFT_ATTEMPTS} attempts: "
+            f"{_describe_uncovered(uncovered)}"
+        )
     return {
         "schema_version": SCHEMA_VERSION,
         "prompt_version": PROMPT_VERSION,
@@ -188,15 +202,51 @@ def reference_rules(key):
         elif automated and (verdicts.get(rule["id"]) or {}).get("logic") != "pass":
             verdict = verdicts.get(rule["id"])
             reason = f"Rule logic not validated: {verdict.get('reason')}" if verdict else "No independent logic verdict."
+        undecided = (
+            reason == "Athena does not establish a usable outcome for this rule."
+            and rule.get("outcome") is None
+            and (not automated or (verdicts.get(rule["id"]) or {}).get("logic") == "pass")
+        )
         rows.append({
             "id": rule["id"], "outcome": rule.get("outcome"), "when": rule.get("when"),
             "unexpressed": rule.get("unexpressed") or [], "usable": reason is None, "reason": reason,
+            "declared_undecided": undecided,
         })
     return {"rules": rows}
 
 
 class StaleAnswerKey(ConfigError):
     """The reviewed sources differ from those in the current trace."""
+
+
+class IncompleteAnswerKey(ConfigError):
+    """The drafted rules leave input combinations with no applicable rule."""
+
+
+def uncovered_combinations(rules, definitions):
+    """Return the input combinations no rule applies to, a rule with a null outcome included.
+    The check reads only the drafted rules and the Domain Pack, never the PAM."""
+    structured = [rule for rule in rules if isinstance(rule.get("when"), list) and rule["when"]]
+    if not structured:
+        return [{}]
+    domains, problem = _domains([], structured, definitions)
+    if problem:
+        return []        # M02 reports predicates it cannot sweep
+    slots = sorted(domains)
+    return [
+        case for case in (dict(zip(slots, values)) for values in product(*(domains[slot] for slot in slots)))
+        if not any(_all(rule["when"], case) for rule in structured)
+    ]
+
+
+def _describe_uncovered(uncovered):
+    examples = "; ".join(
+        ", ".join(f"{slot} = {str(value).lower()}" for slot, value in case.items()) or "every case"
+        for case in uncovered[:5]
+    )
+    return (f"{len(uncovered)} input combinations have no applicable rule, for example: {examples}. "
+            "Return the full JSON again. Add the missing exits or branches as rules with their own "
+            "outcomes, or as rules with outcome null and a gap when the source does not decide them.")
 
 
 class InvalidCitation(ConfigError):

@@ -12,6 +12,7 @@ from .pam_metric import OUTCOMES
 
 OPERATORS = {"equals", "not_equals", "in", "not_in", "greater_than", "less_than"}
 MAX_COMBINATIONS = 50_000
+MIN_COVERAGE = 0.95      # share of input combinations the Athena rules must decide or declare undecided
 EXAMPLES = 5
 
 # What each combination of inputs can show.
@@ -37,11 +38,12 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         return ERROR, None, "Missing Domain Pack predicate definitions.", {}
 
     rules = [rule for rule in reference["rules"] if rule.get("usable")]
+    undecided = [rule for rule in reference["rules"] if rule.get("declared_undecided")]
     skipped = [{"id": rule.get("id"), "reason": rule.get("reason")} for rule in reference["rules"] if not rule.get("usable")]
     if not rules:
         return ERROR, None, "No usable Athena reference rules.", {"skipped_rules": skipped}
 
-    domains, problem = _domains(paths, rules, definitions)
+    domains, problem = _domains(paths, rules + undecided, definitions)
     if problem:
         return ERROR, None, problem, {"skipped_rules": skipped}
 
@@ -49,10 +51,13 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     counts, examples = Counter(), {}
     assumed = Counter()
     confirmed_paths = set()
+    no_rule = 0
     for combination in product(*(domains[slot] for slot in slots)):
         case = dict(zip(slots, combination))
         fired_rules = [rule for rule in rules if _all(rule["when"], case)]
         fired_paths = [path for path in paths if _all(path["conditions"], case)]
+        if not fired_rules and not any(_all(rule["when"], case) for rule in undecided):
+            no_rule += 1
         bucket = _bucket({rule["outcome"] for rule in fired_rules}, {path["outcome"] for path in fired_paths})
         counts[bucket] += 1
         if bucket == AGREE:
@@ -75,11 +80,12 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     unexpressed = sum(len(row["unexpressed"]) for row in conditions)
     unconfirmed = sorted(str(path.get("path_id")) for path in paths if str(path.get("path_id")) not in confirmed_paths)
 
-    if score is None:
+    total = sum(counts.values())
+    coverage = 1 - no_rule / total
+    if score is None or coverage < MIN_COVERAGE:
         status = ERROR
     else:
         status = PASS if score >= threshold else FAIL
-    total = sum(counts.values())
     reason = (
         f"{counts[AGREE]} of {compared} decided input combinations agree with Athena "
         f"({counts[DISAGREE]} different outcome, {counts[PAM_MISSING]} no PAM path, "
@@ -87,8 +93,12 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         f"{unexpressed} Athena conditions have no Domain Pack predicate. "
         f"PAM paths not confirmed: {len(unconfirmed)} of {len(paths)}."
     )
+    if coverage < MIN_COVERAGE:
+        reason = (f"Not scored: the Athena rules cover only {total - no_rule} of {total} input combinations "
+                  f"(needs {MIN_COVERAGE:.0%}). The answer key is incomplete. " + reason)
     return status, score, reason, {
         "combinations": total,
+        "reference_coverage": coverage,
         "inputs": {slot: domains[slot] for slot in slots},
         "counts": {bucket: counts[bucket] for bucket in (AGREE, *DEFECTS, PAM_ONLY, REFERENCE_CONFLICT, UNDECIDED)},
         "agreement_assuming_unexpressed_conditions": dict(assumed),

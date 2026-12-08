@@ -16,6 +16,17 @@ For every rule provide these keys:
   Copy exact contiguous supporting passages. Cite each material condition and
   outcome. Use multiple passages when the rule depends on several pages.
 
+Cover the whole procedure. Every exit from this treatment strategy is its own
+rule with its own outcome: a referral, a handoff, a case the strategy does not
+apply to, or an instruction to follow other guidance. Never record an exit only
+as an exclusion of another rule. Every exclusion of a rule must be the condition
+of another rule. When the source leaves a case undecided, add a rule for it with
+outcome null and a gap saying what is undecided. Together the rules must give
+every combination of the predicates you use exactly one applicable rule.
+
+Write descriptions in general terms. Do not copy amounts, dates, names, or other
+details of an individual complaint from the issue statements.
+
 For every rule also provide these keys, so the rule can be checked as code:
 
 - `outcome`: the permitted outcome code the rule leads to, or null when the

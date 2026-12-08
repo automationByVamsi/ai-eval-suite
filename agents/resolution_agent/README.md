@@ -167,7 +167,14 @@ lands in one bucket:
 | `pam_only` | The PAM decides where Athena is silent: check the source |
 | `reference_conflict` | The Athena rules overlap: not scored |
 
-The score is `agree` over all scored combinations. Pass requires 100%. The report
+The score is `agree` over all scored combinations. Pass requires 100%. The Athena rules must
+decide, or explicitly leave undecided, at least 95% of the combinations. Otherwise M02
+reports an error, because the key is incomplete.
+
+Before a drafted key is saved, Python checks that every combination of its predicates
+has a rule. If not, CorteX redrafts with the missing combinations, up to three attempts.
+A key that stays incomplete is not saved, and the case reports why. The check reads
+only the key and the Domain Pack, never the PAM. The report
 also lists, per Athena rule, the predicates missing from or extra in the closest PAM
 path, the Athena conditions with no predicate, and the PAM paths no rule confirmed.
 M02 runs locally with no model calls.

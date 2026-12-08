@@ -37,6 +37,13 @@ def reply():
             "sources": [{"doc_id": "101", "section": "Routing", "passage": PASSAGE}],
             "outcome": "drop_to_bau", "unexpressed": [],
             "when": [{"slot_id": "third_party", "operator": "equals", "values": ["true"]}],
+        }, {
+            "id": "R2", "description": "Customer complaint", "conditions": ["Raised by the customer"],
+            "business_outcome": "Not decided by this page", "exclusions": [], "exceptions": [],
+            "dependencies": [], "gaps": ["The page does not decide complaints raised by the customer."],
+            "sources": [{"doc_id": "101", "section": "Routing", "passage": PASSAGE}],
+            "outcome": None, "unexpressed": [],
+            "when": [{"slot_id": "third_party", "operator": "equals", "values": ["false"]}],
         }],
         "scenarios": [{
             "id": "S1", "rule_id": "R1", "description": "Third party routes to alternate procedure",
@@ -200,7 +207,7 @@ def judgments(scenarios, logic="pass", **overrides):
             {"id": row["id"], "checks": dict.fromkeys(JUDGE_CHECKS, "pass") | overrides, "reason": "Test finding"}
             for row in scenarios
         ],
-        "rules": [{"id": "R1", "logic": logic, "reason": "Test logic finding"}],
+        "rules": [{"id": rule_id, "logic": logic, "reason": "Test logic finding"} for rule_id in ("R1", "R2")],
     }
 
 

@@ -23,6 +23,8 @@ def rule(rule_id, outcome, *when, unexpressed=()):
 
 
 REFERENCE = {"rules": [
+    {**rule("funds_available", None, cond("third_party", "equals", "false"), cond("code", "in", "58", "59"),
+            cond("funds", "equals", "true")), "usable": False, "declared_undecided": True},
     rule("third_party", "drop_to_bau", cond("third_party", "equals", "true")),
     rule("other_code", "drop_to_bau", cond("third_party", "equals", "false"), cond("code", "not_in", "58", "59")),
     rule("no_funds", "not_upheld", cond("third_party", "equals", "false"), cond("code", "in", "58", "59"),
@@ -58,6 +60,7 @@ def test_agreeing_pam_passes_and_reports_gaps():
     assert details["counts"]["pam_only"] == 2   # in-scope code with funds available: Athena is silent
     assert details["pam_paths_not_confirmed"] == ["P4"]
     assert details["condition_comparison"][2]["unexpressed"] == ["No bank error"]
+    assert details["reference_coverage"] == 1.0
 
 
 def test_wrong_outcome_fails():
@@ -90,8 +93,9 @@ def test_reference_rules_require_validated_logic(trace, reply, logic, usable):  
     key = draft(trace, "debit", lambda _: json.dumps(reply))
     key["judge"] = judge_key(trace, key, lambda _: json.dumps(judgments(key["scenarios"], logic=logic)))
     reviewed_scenarios(trace, key, "debit")
-    [row] = reference_rules(key)["rules"]
+    row, undecided = reference_rules(key)["rules"]
     assert row["usable"] is usable and row["when"] == reply["rules"][0]["when"]
+    assert undecided["usable"] is False and undecided["declared_undecided"] is usable
 
 
 @pytest.mark.parametrize("change", [
@@ -159,3 +163,37 @@ def test_sanity_style_case_drafts_and_scores_without_pam_fields(trace, reply, tm
 
     again = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True)
     assert again.cases[0].status == "pass" and len(calls) == 2          # the cached key is reused
+
+
+def test_incomplete_reference_is_not_scored():
+    only_not_upheld = {"rules": [REFERENCE["rules"][3]]}
+    status, score, reason, details = run(GOOD, only_not_upheld)
+    assert status == "error" and score == 1.0 and "incomplete" in reason
+    assert details["reference_coverage"] < 0.95
+
+
+def test_incomplete_draft_is_retried_with_the_missing_combinations(trace, reply):  # noqa: F811
+    from copy import deepcopy
+
+    incomplete = deepcopy(reply)
+    incomplete["rules"].pop()                       # nothing decides third_party = false
+    prompts = []
+
+    def generate(prompt):
+        prompts.append(prompt)
+        return json.dumps(incomplete if len(prompts) == 1 else reply)
+
+    key = draft(trace, "debit", generate)
+    assert len(prompts) == 2 and len(key["rules"]) == 2
+    assert "COMPLETENESS CORRECTION" in prompts[1] and "third_party = false" in prompts[1]
+    assert "COMPLETENESS CORRECTION" not in prompts[0]
+
+
+def test_draft_that_stays_incomplete_is_rejected(trace, reply):  # noqa: F811
+    from agents.resolution_agent.pam_answer_key import DRAFT_ATTEMPTS, IncompleteAnswerKey
+
+    reply["rules"].pop()
+    prompts = []
+    with pytest.raises(IncompleteAnswerKey, match="no applicable rule"):
+        draft(trace, "debit", lambda prompt: prompts.append(prompt) or json.dumps(reply))
+    assert len(prompts) == DRAFT_ATTEMPTS
