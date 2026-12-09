@@ -30,8 +30,12 @@ def outcome_names(value: Any) -> str:
     return " and ".join(OUTCOMES.get(v, str(v).replace("_", " ").capitalize()) for v in values) or "No outcome"
 
 
+ACRONYMS = {"cpa": "CPA", "pwal": "PWAL", "bau": "BAU", "dni": "D&I", "fos": "FOS"}
+
+
 def words(name: Any) -> str:
-    return str(name).replace("_", " ")
+    """decline_reason_cpa_block -> decline reason CPA block."""
+    return " ".join(ACRONYMS.get(w, w) for w in str(name).split("_"))
 
 
 def _results(results: list) -> dict:
@@ -64,8 +68,8 @@ def pam_verdict(results: list) -> dict | None:
             "summary": problems[0] if problems else "Matches the answer key."}
 
 
-def pam_case_html(results: list) -> str:
-    """The verdict, the rules table and the actions table, or "" when the case has no PAM check."""
+def pam_case_html(results: list, pam: Any = None) -> str:
+    """The verdict, the rules and actions tables and the PAM itself, or "" when the case has no PAM check."""
     verdict = pam_verdict(results)
     if not verdict:
         return ""
@@ -76,7 +80,62 @@ def pam_case_html(results: list) -> str:
         parts.append(_rules_table(found[RULES].details))
     if ACTIONS in found:
         parts.append(_actions_table(found[ACTIONS]))
+    if model := pam_model_html(pam):
+        parts.append('<div class="card-label" style="margin-top:14px">The PAM in this run</div>' + model)
     return "".join(parts)
+
+
+# --- the PAM itself ---------------------------------------------------------------------------------
+
+def condition_words(c: Any) -> str:
+    """{"slot_id": "debit_card_decline_code", "operator": "in", "values": ["58", "59"]} -> "debit card decline code: 58 or 59"."""
+    if not isinstance(c, dict):
+        return "?"
+    values = " or ".join({"true": "yes", "false": "no"}.get(str(v).lower(), str(v)) for v in c.get("values") or [])
+    sign = {"not_equals": "not ", "not_in": "not ", "greater_than": "more than ", "less_than": "less than "}
+    return f"{words(c.get('slot_id'))}: {sign.get(c.get('operator'), '')}{values}"
+
+
+def _conditions(conditions: Any) -> str:
+    return " · ".join(condition_words(c) for c in conditions or []) or "always"
+
+
+def pam_model_html(pam: Any) -> str:
+    """The PAM's decision paths and plan branches as two readable tables, or "" when there is no PAM."""
+    if not isinstance(pam, dict) or not isinstance(pam.get("decision_paths"), list):
+        return ""
+    order = {"drop_to_bau": 0, "not_upheld": 1, "upheld": 2}
+    paths = sorted((p for p in pam["decision_paths"] if isinstance(p, dict)),
+                   key=lambda p: order.get(p.get("outcome"), 9))
+    rows = "".join(
+        f'<tr><td><b>{ui.esc(outcome_names(p.get("outcome")))}</b></td><td>{ui.esc(_conditions(p.get("conditions")))}</td>'
+        f'<td class="row-reason">{ui.esc(_ref(p.get("procedure_ref")))}<div class="mono">{ui.esc(p.get("path_id", ""))}</div>'
+        "</td></tr>" for p in paths)
+    out = [f'<div class="pr-note">Decision paths ({len(paths)}): the outcome when every condition holds.</div>'
+           '<div class="grid-wrap"><table class="grid"><thead><tr><th>Outcome</th><th>When</th><th>Athena</th></tr>'
+           f'</thead><tbody>{rows}</tbody></table></div>']
+    branches = [b for b in pam.get("plan_branches") or [] if isinstance(b, dict)]
+    if branches:
+        rows = "".join(
+            f'<tr><td>{ui.esc(b.get("title") or words(b.get("branch_id")))}<div class="mono row-reason">'
+            f'{ui.esc(b.get("branch_id", ""))}</div></td>'
+            f'<td>{ui.esc(outcome_names(b.get("applies_to_outcomes")) if b.get("applies_to_outcomes") else "Any outcome")}</td>'
+            f'<td>{ui.esc(_conditions(b.get("conditions")))}</td>'
+            f'<td>{ui.esc(", ".join(words(a.get("type")) for a in b.get("actions") or [] if isinstance(a, dict)) or "—")}</td>'
+            "</tr>" for b in branches)
+        out.append(f'<div class="pr-note" style="margin-top:10px">Plan branches ({len(branches)}): the actions planned.</div>'
+                   '<div class="grid-wrap"><table class="grid"><thead><tr><th>Branch</th><th>For</th><th>When</th>'
+                   f'<th>Actions</th></tr></thead><tbody>{rows}</tbody></table></div>')
+    if invented := [p.get("key") for p in pam.get("proposed_predicates") or [] if isinstance(p, dict)]:
+        out.append(f'<div class="pr-note">Questions the PAM made up (not in the Domain Pack): '
+                   f'{ui.esc(", ".join(words(k) for k in invented))}.</div>')
+    return "".join(out)
+
+
+def _ref(ref: Any) -> str:
+    if not isinstance(ref, dict):
+        return ""
+    return " · ".join(str(x) for x in (ref.get("doc_id"), ref.get("section")) if x)
 
 
 def _rules_table(d: dict) -> str:

@@ -245,7 +245,7 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<b>{ui.esc(case.case_id)}</b>{rep} · {ui.esc(ui.short(case.question or case.description or "", 90))}'
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
-    if pam := pam_case_html(case.results):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
+    if pam := pam_case_html(case.results, (case.details or {}).get("procedure_application_model")):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
         body += _card(pam)
         body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
     else:

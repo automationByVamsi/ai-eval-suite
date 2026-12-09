@@ -120,3 +120,12 @@ def test_other_agents_keep_the_generic_view():
     case = CaseResult("KA_1", results=[Result("correctness", "judge", "pass")])
     assert pam_consistency([case, case]) is None and pam_consistency_html([case, case]) == ""
     assert pam_case_html(case.results) == "" and pam_verdict(case.results) is None
+
+
+def test_the_pam_itself_is_shown_in_the_case_and_per_run():
+    model = {**pam(), "proposed_predicates": [{"key": "bank_error_identified"}]}
+    page = pam_case_html(results(model), model)
+    assert "The PAM in this run" in page and "Decision paths (9)" in page and "Plan branches (5)" in page
+    assert "debit card decline code: not 58 or 59" in page and "bank error identified" in page
+    reps = [CaseResult("TC_001", rep=0, results=results(model), details={"procedure_application_model": model})] * 2
+    assert pam_consistency_html(reps).count("the PAM</summary>") == 2

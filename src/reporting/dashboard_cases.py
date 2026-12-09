@@ -209,7 +209,7 @@ def show_value(value) -> None:
 
 def show_pam_case(case: CaseResult, key: str) -> None:
     """A PAM case: the verdict and the answer key's rules, then the saved trace on demand."""
-    html(f"<style>{PAM_CSS}</style>" + pam_case_html(case.results))
+    html(f"<style>{PAM_CSS}</style>" + pam_case_html(case.results, case.details.get("procedure_application_model")))
     if warning := case.details.get("pam_trace_warning"):
         st.warning(f"The checks used the saved PAM. The agent's final response reported an error: {warning}")
     if st.checkbox("Show saved trace and pipeline details", key=f"pam_{key}_{case.case_id}_{case.rep}_pipeline"):

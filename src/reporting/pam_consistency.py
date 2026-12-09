@@ -9,7 +9,7 @@ from typing import Any
 
 from src.core.results import ERROR, FAIL, PASS, CaseResult
 from src.reporting import dashboard_parts as ui
-from src.reporting.pam_report import ACTIONS, PAM_METRICS, RULES, outcome_names, pam_verdict, words
+from src.reporting.pam_report import ACTIONS, PAM_METRICS, RULES, outcome_names, pam_model_html, pam_verdict, words
 
 PAM_CONSISTENCY_CSS = """
 .pc-runs { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin:6px 0 14px; }
@@ -25,6 +25,8 @@ table.grid td.pc-cell, table.grid th.pc-cell { text-align:center; white-space:no
 table.grid td.pc-ok { color:#15803d; } table.grid td.pc-no { color:#b91c1c; font-weight:600; }
 table.grid td.pc-na { color:var(--muted); }
 .pc-count { font-size:11.5px; color:var(--muted); }
+details.pc-pam { border:1px solid var(--border); border-radius:8px; padding:6px 10px; margin:6px 0; }
+details.pc-pam > summary { cursor:pointer; font-weight:600; font-size:13px; }
 """
 
 
@@ -118,6 +120,10 @@ def pam_consistency_html(reps: list[CaseResult]) -> str:
         out.append(_table("Actions for Not upheld", data["actions"], heads))
     out.append('<div class="caption">Red = differs from the answer key · tinted rows change between runs · '
                '– = run not checked.</div>')
+    models = "".join(f'<details class="pc-pam"><summary>Run {c.rep + 1}: the PAM</summary>{model}</details>'
+                     for c in reps if (model := pam_model_html((c.details or {}).get("procedure_application_model"))))
+    if models:
+        out.append('<div class="card-label" style="margin-top:14px">The PAM in each run</div>' + models)
     return "".join(out)
 
 
