@@ -15,6 +15,9 @@ connection:
     timeout_s: 300
     retries: 0
     message_key: ${COMPLAINTS_WORKFLOW_MESSAGE_KEY:-new_message}
+    run_fields:               # the UI sends the case handler's name; the letter step fails without it
+      custom_metadata:
+        caseHandlerName: "${COMPLAINTS_WORKFLOW_CASE_HANDLER_NAME:-Eval Tester}"
 
 input_field: complaint_reference
 message:

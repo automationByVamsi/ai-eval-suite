@@ -41,6 +41,8 @@ def call_agent(connection: dict[str, Any], message: str) -> dict[str, Any]:
                     connection.get("message_key", "new_message"): {
                         "role": "user", "parts": [{"text": message}],
                     },
+                    # Extra request fields the agent reads, e.g. custom_metadata (agent.yaml run_fields).
+                    **(connection.get("run_fields") or {}),
                 })
                 run.raise_for_status()
                 events = run.json()

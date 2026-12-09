@@ -122,9 +122,16 @@ def summary(state: dict[str, Any]) -> dict[str, Any]:
         "outcome": (result.get("decision") or {}).get("outcome"),
         "pwal_amount": (state.get("resolution_submission") or {}).get("pwal_amount"),
         "fulfilment_status": (state.get("fulfilment_envelope") or {}).get("fulfilment_status"),
+        "fulfilment_stage": fulfilment.get("stage"),
+        "fulfilment_error": _last_line(fulfilment.get("error_details")),
         "letter_generated": bool((fulfilment.get("frl") or {}).get("base64")),
         "email_stage": (fulfilment.get("email") or {}).get("stage"),
     }
+
+
+def _last_line(text: Any) -> str | None:
+    lines = [line for line in str(text or "").splitlines() if line.strip()]
+    return lines[-1].strip() if lines else None
 
 
 def _state(session: dict[str, Any]) -> dict[str, Any]:

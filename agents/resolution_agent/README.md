@@ -62,8 +62,8 @@ make run AGENT=resolution_agent SUITE=e2e JUDGES=0
 
 Sample case: `testdata/e2e/E2E_001_NC10012534.json`. The trace is saved under
 `outputs/traces/resolution_agent/e2e/`. `agentOutput` shows the route, outcome, PWAL, fulfilment
-status and whether a letter was made. Set `COMPLAINTS_WORKFLOW_USER_ID` if the workflow needs a
-real staff ID for the decision and letter steps.
+status and whether a letter was made. Every request carries `custom_metadata.caseHandlerName`, as the UI's does (the letter step fails
+without it): set `COMPLAINTS_WORKFLOW_CASE_HANDLER_NAME` (default `Eval Tester`).
 
 ## Edit and replay a standalone request
 

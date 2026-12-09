@@ -71,3 +71,12 @@ def test_stops_before_answering_when_a_question_has_no_answer(monkeypatch):
 
     assert trace["pipeline_error"].startswith("UNANSWERABLE_QUESTION")
     assert sent == ["NC1"]
+
+
+def test_summary_shows_why_fulfilment_failed():
+    state = {"fulfilment": {"stage": "failed", "frl": None,
+                            "error_details": "Traceback ...\nValueError: name was not sent\n"}}
+    result = e2e.summary(state)
+    assert result["fulfilment_stage"] == "failed"
+    assert result["fulfilment_error"] == "ValueError: name was not sent"
+    assert result["letter_generated"] is False
