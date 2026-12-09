@@ -18,3 +18,4 @@ outputs/*
 !outputs/traces/
 /outputs/traces/resolution_agent/
 /agents/resolution_agent/Resolution Agent Case Input/
+/agents/resolution_agent/Complaints Workflow Response/

@@ -235,7 +235,13 @@ def test_resolution_agent_saves_separate_trace_files(tmp_path, monkeypatch):
     monkeypatch.setattr(suite_runner, "_load_agent_module",
                         lambda agent, name: client if name == "client.py" else load_module(agent, name))
     monkeypatch.setattr(client, "call_adk", call_adk)
-    monkeypatch.setattr(client, "save_case_input", lambda trace, *_: exported.append(trace["resolution_input"]))
+    monkeypatch.setattr(client, "WORKFLOW_DIR", tmp_path / "workflow")
+
+    def save_case_input(trace, *_):
+        client.save_workflow_response(trace)
+        exported.append(trace["resolution_input"])
+
+    monkeypatch.setattr(client, "save_case_input", save_case_input)
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
     monkeypatch.setenv("RESOLUTION_AGENT_BASE_URL", "https://adk.test")
     monkeypatch.setattr(suite_runner, "load_cases", lambda *_: [
@@ -252,3 +258,17 @@ def test_resolution_agent_saves_separate_trace_files(tmp_path, monkeypatch):
     payload = {"schema_version": 1, **handoff}
     assert json.loads((folder / "resolution_input/TC_001__rep1.json").read_text()) == payload
     assert exported == [payload]
+    # the workflow response is also kept per complaint reference, and the reference stays out of the trace
+    assert json.loads((tmp_path / "workflow" / "TEST-1.json").read_text()) == workflow
+    assert "complaint_reference" not in primary
+
+
+def test_workflow_response_is_saved_even_without_a_handoff(tmp_path, monkeypatch):
+    from agents.resolution_agent import client
+
+    monkeypatch.setattr(client, "WORKFLOW_DIR", tmp_path)
+    workflow = {"raw_events": []}
+    client.save_workflow_response({"complaints_workflow": workflow, "complaint_reference": "NC 1/2"})
+    assert json.loads((tmp_path / "NC_1_2.json").read_text()) == workflow
+    client.save_workflow_response({"resolution_input": {}, "complaint_reference": "NC3"})  # standalone run
+    assert [f.name for f in tmp_path.iterdir()] == ["NC_1_2.json"]

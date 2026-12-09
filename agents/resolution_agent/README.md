@@ -34,6 +34,12 @@ The run folder `outputs/runs/<run_id>/traces/` keeps:
 
 Use `OFFLINE=1` to replay the primary trace. Older combined traces also work.
 
+Each live run also keeps the latest Complaints Workflow response for each complaint reference in
+`agents/resolution_agent/Complaints Workflow Response/<complaint_reference>.json` (for example
+`NC10012201.json`). It is the raw workflow response, the same as calling the workflow from Bruno, and it
+is saved even when the handoff is incomplete. A new run for the same reference replaces the file. The
+folder is git-ignored because the files contain complaint data.
+
 ## Edit and replay a standalone request
 
 Each live sanity run that extracts a complete handoff saves a ready-to-run test case in
