@@ -150,6 +150,9 @@ def deepeval_llm() -> CortexLLM:
 def pegasus_llm() -> Any:
     """Return the LLM object Pegasus metrics take (`llm=`), using the cortex_v2 or cortex_api adapter.
     Raises JudgeConfigError when api_key mode has no usable credentials."""
+    from src.metrics.library import judge_temperature
+    if judge_temperature() is None:        # Pegasus adds its own temperature, which gemini-3.7-flash rejects
+        _strip_temperature_from_chat_requests()
     model = os.environ.get("PEGASUS_CORTEX_MODEL") or os.environ.get("CORTEX_MODEL") or "gemini-3.7-flash"
     if auth_mode() == "devkit":
         return _pegasus_model(adapter="cortex_v2", model_name=model, auth_mode="devkit",
@@ -168,6 +171,41 @@ def pegasus_llm() -> Any:
         client_secret=os.environ.get("CORTEX_CLIENT_SECRET", "").strip(),
         cert_path=os.environ.get("PEGASUS_CERT_PATH", "").strip(),
     )
+
+
+def _without_temperature(request: httpx.Request) -> httpx.Request:
+    """Return the request without "temperature" if it is a JSON chat-completions POST that has one."""
+    if request.method != "POST" or not request.url.path.endswith("/chat/completions"):
+        return request
+    try:
+        body = json.loads(request.content)
+    except Exception:  # streamed or non-JSON body: leave it alone
+        return request
+    if not isinstance(body, dict) or "temperature" not in body:
+        return request
+    del body["temperature"]
+    headers = [(k, v) for k, v in request.headers.raw if k.lower() != b"content-length"]
+    return httpx.Request(request.method, request.url, headers=headers,
+                         content=json.dumps(body).encode(), extensions=request.extensions)
+
+
+@functools.cache
+def _strip_temperature_from_chat_requests() -> None:
+    """Drop "temperature" from every httpx chat-completions request in this process (installed once).
+
+    Pegasus is an internal package that sets its own temperature; we can't pass one in or turn it off,
+    so with judge_temperature: null we remove it on the way out. Our own CortexLLM never sends one.
+    """
+    sync_send, async_send = httpx.Client.send, httpx.AsyncClient.send
+
+    def send(self: httpx.Client, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        return sync_send(self, _without_temperature(request), **kwargs)
+
+    async def a_send(self: httpx.AsyncClient, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        return await async_send(self, _without_temperature(request), **kwargs)
+
+    httpx.Client.send = send  # type: ignore[method-assign]
+    httpx.AsyncClient.send = a_send  # type: ignore[method-assign]
 
 
 @functools.lru_cache(maxsize=2)

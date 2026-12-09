@@ -1,5 +1,7 @@
 """LLM judges: engine choice, skip / error handling, and DeepEval through a fake CORTEX gateway."""
 
+import json
+
 import pytest
 from conftest import ROOT
 
@@ -372,6 +374,38 @@ def test_null_judge_temperature_sends_no_temperature(monkeypatch):
             def evaluate(self, frame, **extra):
                 return extra
         assert judges._evaluate(Metric(), "frame", "Metric") == ({} if expected is None else {"temperature": expected})
+
+
+def test_temperature_is_stripped_from_pegasus_chat_requests(monkeypatch):
+    """Pegasus sets its own temperature; with judge_temperature: null it is removed before the request leaves."""
+    import asyncio
+    import httpx
+    from src.clients import cortex_client
+    monkeypatch.setattr(httpx.Client, "send", httpx.Client.send)          # undo the patch after this test
+    monkeypatch.setattr(httpx.AsyncClient, "send", httpx.AsyncClient.send)
+    cortex_client._strip_temperature_from_chat_requests.cache_clear()
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"ok": True})
+
+    try:
+        cortex_client._strip_temperature_from_chat_requests()
+        body = {"model": "gemini-3.7-flash", "temperature": 0.0, "messages": []}
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            client.post("http://x/v1/chat/completions", json=body)
+            client.post("http://x/v1/other", json=body)                 # other endpoints untouched
+
+        async def call():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                await client.post("http://x/v1/chat/completions", json=body)
+        asyncio.run(call())
+    finally:
+        cortex_client._strip_temperature_from_chat_requests.cache_clear()
+    assert seen == [("/v1/chat/completions", {"model": "gemini-3.7-flash", "messages": []}),
+                    ("/v1/other", body),
+                    ("/v1/chat/completions", {"model": "gemini-3.7-flash", "messages": []})]
 
 
 def test_pegasus_engine_is_chosen_in_devkit_mode_without_a_key(monkeypatch):
