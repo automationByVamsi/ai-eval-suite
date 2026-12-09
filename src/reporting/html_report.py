@@ -139,6 +139,7 @@ def _overview(run: Run, stats: dict, consistency_rows: list[dict]) -> str:
     summary = summarise([run])
     metrics_card = _card('<div class="card-label">Evaluation metrics<span class="count">pass rate across cases'
                          '</span></div>' + ui.scoreboard_html(summary, "judge"))
+    metrics_card += _metrics_glossary(run)
     if run.checks == []:
         parts.append(metrics_card)
     else:
@@ -317,6 +318,38 @@ def _answer_column(case: CaseResult) -> str:
         out.append(_card(f'<div class="card-label">Supporting evidence<span class="count">{len(pages)} page'
                          f'{"s" * (len(pages) != 1)}</span></div>{body}'))
     return "".join(out)
+
+
+ENGINE_WORDS = {"deterministic": "Deterministic (code, no LLM)", "pegasus": "LLM judge (Pegasus)",
+                "deepeval": "LLM judge (DeepEval)"}
+
+
+def _metrics_glossary(run: Run) -> str:
+    """What each evaluation metric in the run measures, its name in the code, and how it is scored."""
+    from src.metrics.library import library
+    try:
+        entries = library()
+    except Exception:  # a broken library must not stop the report
+        entries = {}
+    engines: dict[str, str] = {}
+    for case in run.cases:
+        for r in case.results:
+            if r.kind == "judge" and not ui.is_setup(r) and (r.engine or r.name not in engines):
+                engines[r.name] = r.engine or ""
+    names = list(dict.fromkeys([*run.metrics, *engines]))
+    if not names:
+        return ""
+    rows = []
+    for name in names:
+        entry = entries.get(name) or {}
+        engine = engines.get(name) or ("deterministic" if entry.get("deterministic") else "")
+        how = ENGINE_WORDS.get(engine, f"LLM judge ({engine})" if engine else "LLM judge")
+        rows.append(f'<tr><td><b>{ui.esc(ui.label(name))}</b><div class="mono muted">{ui.esc(name)}</div></td>'
+                    f'<td class="nowrap">{ui.esc(how)}</td>'
+                    f'<td>{ui.esc(entry.get("description") or "—")}</td></tr>')
+    return ('<div class="sub-title" style="margin-top:12px">About these metrics</div><div class="grid-wrap">'
+            '<table class="grid"><tr><th>Metric</th><th>How it is scored</th><th>What it measures</th></tr>'
+            + "".join(rows) + "</table></div>")
 
 
 def _results_column(case: CaseResult, run: Run) -> str:

@@ -73,6 +73,9 @@ def test_report_puts_the_summary_first_and_the_verdict_at_the_top_of_the_case():
     assert page.index('class="exec') < page.index('class="kpis"')
     assert page.index("pj-head") < page.index("Evaluation metrics<span")
     assert "All-combinations check (every possible set of answers)" in page
+    # metric glossary: plain name, the name in the code, how it's scored and what it measures
+    assert "About these metrics" in page and '<div class="mono muted">pam_reference_agreement</div>' in page
+    assert "Deterministic (code, no LLM)" in page and "Pass = the same outcome wherever the answer key decides." in page
 
 
 def test_cases_without_pam_metrics_get_nothing():

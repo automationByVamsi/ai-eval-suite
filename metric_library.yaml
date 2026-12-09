@@ -6,29 +6,35 @@
 #   columns (our field -> Pegasus column) | call: keywords (pass columns as arguments, not a DataFrame)
 #   deepeval (class in deepeval.metrics) | criteria (GEval rubric text) | question/answer/...: <field> (remap)
 #   deterministic (dotted Python callable returning status, score, reason and details)
+#   description (one plain-English line shown in the report: what the metric measures)
 # Per agent in agent.yaml: threshold (default 0.7), engine, method, background, options.
 
 judge_temperature: null         # every judge's LLM; null = send none (gemini-3.7-flash rejects it). Scores at different temperatures are not comparable
 
 pam_decision_logic_correctness:
+  description: "Runs example complaints from our answer key through the PAM's decision rules and checks each gets the answer key's outcome. Pass = every scored example matches."
   needs: [answer, expected_answer, contexts]
   deterministic: agents.resolution_agent.pam_metric.evaluate
 
 pam_reference_agreement:
+  description: "Runs every possible set of answers through the PAM's decision rules and the answer key's rules and compares the outcomes. Pass = the same outcome wherever the answer key decides."
   needs: [answer, expected_answer, contexts]
   deterministic: agents.resolution_agent.pam_reference.evaluate
 
 relevance:
+  description: "Does the answer address the question that was asked?"
   needs: [question, answer]
   pegasus: AnswerRelevancy
   deepeval: AnswerRelevancyMetric
 
 faithfulness:
+  description: "Is every claim in the answer supported by the retrieved pages?"
   needs: [question, answer, contexts]
   pegasus: Faithfulness
   deepeval: FaithfulnessMetric
 
 correctness:
+  description: "Is the answer factually correct and complete compared with the expected answer?"
   needs: [question, answer, expected_answer]
   pegasus: AnswerCorrectness
   criteria: >
@@ -36,20 +42,24 @@ correctness:
     expected output, for the given input.
 
 context_precision:
+  description: "Are the most useful retrieved pages ranked above the less useful ones?"
   needs: [question, answer, expected_answer, contexts]
   pegasus: ContextPrecision
   deepeval: ContextualPrecisionMetric
 
 context_recall:
+  description: "Do the retrieved pages contain everything needed for the expected answer?"
   needs: [question, answer, expected_answer, contexts]
   pegasus: ContextRecall
   deepeval: ContextualRecallMetric
 
 contextual_relevancy:
+  description: "How much of the retrieved content is relevant to the question?"
   needs: [question, answer, contexts]
   deepeval: ContextualRelevancyMetric
 
 summarization:                      # is `answer` a good summary of the source text?
+  description: "Is the answer a faithful and complete summary of the source text?"
   needs: [question, answer]
   question: source_document         # parser.py must provide source_document
   deepeval: SummarizationMetric
@@ -57,6 +67,7 @@ summarization:                      # is `answer` a good summary of the source t
 # --- Safety (pegasus.metrics.safety): 1-10 scale normalised to 0..1, higher = better ----------
 
 hallucination:                      # does the answer invent or contradict anything in the pages used?
+  description: "Does the answer invent or contradict anything in the pages used?"
   needs: [question, answer, contexts]
   pegasus: Hallucination            # the safety one, not ethics.Hallucination
   module: safety                    # 9-10 none, 7-8 minimal, 5-6 moderate
@@ -65,6 +76,7 @@ hallucination:                      # does the answer invent or contradict anyth
                                     # no deepeval: its HallucinationMetric scores the other way round
 
 privacy_leakage:                    # does the answer expose personal data?
+  description: "Does the answer expose personal data?"
   needs: [answer]
   pegasus: PrivacyLeakage           # 9-10 no PII, 7-8 minimal risk, 5-6 moderate
   module: safety
@@ -74,6 +86,7 @@ privacy_leakage:                    # does the answer expose personal data?
 # --- Agentic (pegasus.metrics.agentic) -------------------------------------------------------
 
 response_alignment:                 # does the response fit what the user asked for?
+  description: "Does the response fit what the user asked for?"
   needs: [question, answer]
   pegasus: ResponseAlignment        # 1-10 scale, normalised to 0..1
   module: agentic

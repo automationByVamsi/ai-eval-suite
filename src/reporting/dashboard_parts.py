@@ -207,7 +207,8 @@ def bar(fraction: float | None, kind: str, marker: float | None = None) -> str:
 
 def judge_html(result: Result) -> str:
     """Render one judge as HTML: name, engine, score against threshold, and reason."""
-    name = esc(label(result.name))
+    name = esc(label(result.name)) + (f' <span class="mono muted">{esc(result.name)}</span>'
+                                      if label(result.name) != result.name else "")
     engine = chip(result.engine, "ghost") if result.engine else ""
     reason = f'<div class="row-reason">{esc(result.reason)}</div>' if result.reason else ""
     if result.status in (PASS, FAIL) and result.score is not None:
