@@ -32,11 +32,6 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--no-ping", action="store_true", help="skip the test call to CORTEX")
     commands.add_parser("list", help="show agents and their suites")
 
-    draft = commands.add_parser("pam-draft", help="draft Athena rules from a saved Resolution Agent trace using CorteX")
-    draft.add_argument("--trace", required=True, help="saved standalone Resolution Agent trace JSON")
-    draft.add_argument("--scope", required=True, help="stable business scope for the answer key")
-    draft.add_argument("--out", required=True, help="write the generated answer key to this new JSON file")
-    draft.add_argument("--issue", help="generalized issue statement to send in place of the trace statement")
 
     new = commands.add_parser("new-agent", help="create agents/<name>/ from the template")
     new.add_argument("name")
@@ -101,7 +96,6 @@ def build_parser() -> argparse.ArgumentParser:
         cmd.add_argument("--build", default="", help="build/version label stored with the results")
         cmd.add_argument("--offline", action="store_true", help="reuse saved traces, don't call the agent")
         cmd.add_argument("--no-judges", action="store_true", help="disable LLM judges")
-        cmd.add_argument("--draft-missing", action="store_true", help="allow a model to draft missing answer keys")
         cmd.add_argument("--case", action="append", dest="cases", help="only this test_case_id (repeatable)")
         if name != "run":
             cmd.add_argument("--from-run", help="use a saved run ('latest' or a run id) instead of running")
@@ -114,15 +108,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "doctor":
         return run_doctor(ping=not args.no_ping)
-
-    if args.command == "pam-draft":
-        from pathlib import Path
-
-        from agents.resolution_agent.pam_answer_key import save_draft
-
-        save_draft(Path(args.trace), Path(args.out), args.scope, issue=args.issue)
-        print(f"Generated answer key saved at {args.out}")
-        return 0
 
     if args.command == "list":
         for agent_name in list_agents():
@@ -197,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         run = run_suite(args.agent, args.suite, offline=args.offline, reps=args.reps, build=args.build,
                         metrics=args.metrics,
-                        judges=not args.no_judges, case_ids=args.cases, draft_missing=args.draft_missing)
+                        judges=not args.no_judges, case_ids=args.cases)
         print_run(run)
 
     if getattr(args, "from_run", None):

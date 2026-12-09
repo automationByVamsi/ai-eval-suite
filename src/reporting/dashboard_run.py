@@ -12,6 +12,7 @@ from src.reporting.dashboard_cases import show_case_list
 from src.reporting.dashboard_consistency import show_consistency_tab
 from src.reporting.dashboard_data import load
 from src.reporting.dashboard_style import html
+from src.reporting.pam_report import PAM_CSS, run_summary_html
 from src.reporting.summary import summarise, time_split
 from src.verdict.baseline import baseline_path
 from src.verdict.compare import compare
@@ -81,30 +82,8 @@ def show_header(run: Run, stats: dict) -> None:
 
 def show_overview(run: Run, stats: dict, summary: list[dict], consistency_rows: list[dict]) -> None:
     """Draw the Overview tab: KPIs, targets, consistency, scoreboards and cases needing attention."""
-    if {"pam_decision_logic_correctness", "pam_reference_agreement"} & set(run.metrics):
-        if "pam_decision_logic_correctness" in run.metrics:
-            results = [r for case in run.cases for r in case.results if r.name == "pam_decision_logic_correctness"]
-            planned = sum(r.details.get("planned", 0) for r in results)
-            passed = sum(r.details.get("passed", 0) for r in results)
-            failed = sum(r.details.get("failed", 0) for r in results)
-            scored = passed + failed
-            columns = st.columns(4)
-            columns[0].metric("Scenario check", f"{passed / scored:.1%}" if scored else "—")
-            columns[1].metric("Scenario coverage", f"{scored} / {planned}")
-            columns[2].metric("Failed scenarios", failed)
-            columns[3].metric("Not scored", planned - scored)
-            st.caption("Correctness uses scored scenarios. Coverage includes every scenario in the answer key.")
-        if "pam_reference_agreement" in run.metrics:
-            results = [r for case in run.cases for r in case.results if r.name == "pam_reference_agreement"]
-            counts = [r.details.get("counts") or {} for r in results]
-            agree = sum(c.get("agree", 0) for c in counts)
-            defects = sum(c.get(k, 0) for c in counts for k in ("disagree", "pam_missing", "pam_conflict"))
-            columns = st.columns(4)
-            columns[0].metric("All-combinations check", f"{agree / (agree + defects):.1%}" if agree + defects else "—")
-            columns[1].metric("PAMs passing", f"{sum(r.status == 'pass' for r in results)} / {len(results)}")
-            columns[2].metric("Defective combinations", defects)
-            columns[3].metric("Decided by PAM only", sum(c.get("pam_only", 0) for c in counts))
-            st.caption("The all-combinations check runs the PAM and the Athena rules on every possible set of answers.")
+    if {"pam_rules", "pam_actions"} & set(run.metrics):
+        html(f"<style>{PAM_CSS}</style>" + run_summary_html(run.cases))
         show_needs_attention(run)
         return
     show_kpis(stats)

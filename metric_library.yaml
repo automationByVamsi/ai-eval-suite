@@ -11,20 +11,15 @@
 
 judge_temperature: null         # every judge's LLM; null = send none (gemini-3.7-flash rejects it). Scores at different temperatures are not comparable
 
-pam_decision_logic_correctness:
-  description: "Runs example complaints from our answer key through the PAM's decision rules and checks each gets the answer key's outcome. Pass = every scored example matches."
-  needs: [answer, expected_answer, contexts]
-  deterministic: agents.resolution_agent.pam_metric.evaluate
+pam_rules:
+  description: "Runs each rule of the fixed answer key (pam_key.yaml) through the PAM's decision rules as a complaint and checks the outcome. Pass = every checkable rule gets the right outcome."
+  needs: [answer]
+  deterministic: agents.resolution_agent.pam_check.rules
 
-pam_reference_agreement:
-  description: "Runs every possible set of answers through the PAM's decision rules and the answer key's rules and compares the outcomes. Pass = the same outcome wherever the answer key decides."
-  needs: [answer, expected_answer, contexts]
-  deterministic: agents.resolution_agent.pam_reference.evaluate
-
-pam_plan_actions:
-  description: "Checks that the PAM's plan for a Not upheld outcome includes every action the answer key requires (e.g. apologise, explain the outcome, consider PWAL, vulnerability signposting), under the right conditions, and no actions meant only for Upheld. Pass = all required actions planned and none misplaced."
-  needs: [answer, expected_answer, contexts]
-  deterministic: agents.resolution_agent.pam_plan_metric.evaluate
+pam_actions:
+  description: "Checks the PAM's plan for Not upheld has the actions the answer key requires (apologise, explain the outcome, signpost when vulnerable or in financial difficulty, consider PWAL) and no Upheld-only ones. Pass = all met."
+  needs: [answer]
+  deterministic: agents.resolution_agent.pam_check.actions
 
 relevance:
   description: "Does the answer address the question that was asked?"

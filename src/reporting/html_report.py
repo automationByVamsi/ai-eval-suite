@@ -25,11 +25,8 @@ from src.reporting import dashboard_parts as ui
 from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
-from src.reporting.metric_details import DETAILS_CSS, metric_details_html, pam_setup_html
 from src.reporting.pam_consistency import PAM_CONSISTENCY_CSS, pam_consistency_html
-from src.reporting.pam_justification import (JUSTIFICATION_CSS, not_run_reason, pam_justification,
-                                              answer_key_html, pam_justification_html, plan_key_html,
-                                              run_summary_html)
+from src.reporting.pam_report import PAM_CSS, pam_case_html, pam_verdict, run_summary_html
 from src.reporting.summary import summarise, time_split
 
 STATUS_KIND = {PASS: "good", FAIL: "bad", ERROR: "warn", SKIP: "muted"}
@@ -173,14 +170,11 @@ def _needs_attention(run: Run) -> str:
 
 
 def _why_html(case: CaseResult) -> str:
-    """Why a case needs attention: the PAM justification when there is one, else the first issue."""
-    j = pam_justification(case.results)
+    """Why a case needs attention: the PAM verdict when there is one, else the first issue."""
+    j = pam_verdict(case.results)
     if j and j["status"] == FAIL:
-        return ui.esc(j["summary"]).replace("`", "")
+        return ui.esc(j["summary"])
     problems = ui.problems(case)
-    if problems and "citation" in problems[0]["reason"].lower():     # the answer key, not the agent
-        reason = not_run_reason(case)
-        return ui.esc(reason[:1].upper() + reason[1:])
     if problems:
         return f'{ui.esc(problems[0]["title"])}<div class="caption">{ui.esc(ui.short(problems[0]["reason"], 160))}</div>'
     return ui.esc(ui.first_issue(case))
@@ -251,15 +245,11 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<b>{ui.esc(case.case_id)}</b>{rep} · {ui.esc(ui.short(case.question or case.description or "", 90))}'
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
-    if justification := pam_justification_html(case.results):     # PAM case: the verdict first, raw JSON in tabs
-        body += _card(justification)
+    if pam := pam_case_html(case.results):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
+        body += _card(pam)
         body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
-        body += _card(pam_setup_html(case.results) + answer_key_html((case.details or {}).get("pam_answer_key")))
     else:
         body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
-    body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)
-    if plan_key := plan_key_html((case.details or {}).get("pam_plan_key")):
-        body += _card(plan_key)
     body += _debug_tabs(case, index)
     return (f'<details class="case" data-status="{case.status}" data-text="{ui.esc(search)}">'
             f'<summary>{summary}</summary><div class="case-body">{body}</div></details>')
@@ -640,7 +630,7 @@ td.hm { width:26px; height:22px; border-radius:4px; }
 .bar-fill.accentbg { background:var(--accent); }
 .cell-text { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 .grid td .jv { min-width:420px; }
-""" + JSON_CSS + DETAILS_CSS + JUSTIFICATION_CSS + PAM_CONSISTENCY_CSS
+""" + JSON_CSS + PAM_CSS + PAM_CONSISTENCY_CSS
 
 _JS = """<script>
 document.addEventListener('click', function (e) {

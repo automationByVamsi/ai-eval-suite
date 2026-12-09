@@ -22,42 +22,23 @@ message:
   fields: {complaint_reference: complaint_reference, resolution_input: resolution_input}
 
 metrics:
-  pam_decision_logic_correctness:
-    threshold: 0.95
-    answer: procedure_application_model
-    expected_answer: pam_scenarios
-    contexts: pam_domain_predicates
-  pam_reference_agreement:
+  pam_rules:
     threshold: 1.0
     answer: procedure_application_model
-    expected_answer: pam_reference
-    contexts: pam_domain_predicates
-  pam_plan_actions:
+  pam_actions:
     threshold: 1.0
     answer: procedure_application_model
-    expected_answer: pam_plan_key
-    contexts: pam_domain_predicates
 
-# REPS > 1: a case is consistent when M01 and M02 pass in every run. The retrieved pages
-# are reported but do not decide consistency: each run is scored against a key for its own pages.
+# REPS > 1: a case is consistent when both PAM checks pass in every run. The report also shows, rule by rule,
+# what the PAM decided in each run.
 consistency:
-  all_pass: [pam_decision_logic_correctness, pam_reference_agreement]
+  all_pass: [pam_rules, pam_actions]
   report: [athena_pages]
 
 suites:
   pam:
     testdata: testdata/pam
-    metrics: [pam_decision_logic_correctness]
-    checks: none
-    traces: pam
-  pam_full:
-    testdata: testdata/pam
-    metrics: [pam_decision_logic_correctness, pam_reference_agreement, pam_plan_actions]
-    checks: none
-    traces: pam
-  pam_plan:
-    testdata: testdata/pam
-    metrics: [pam_plan_actions]
+    metrics: [pam_rules, pam_actions]
     checks: none
     traces: pam
   sanity:

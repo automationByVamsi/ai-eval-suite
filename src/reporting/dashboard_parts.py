@@ -37,12 +37,6 @@ def problems(case: CaseResult) -> list[dict[str, str]]:
 def explain_case_error(error: str) -> tuple[str, str]:
     """Return (title, how to fix) for a case that could not be evaluated at all."""
     text = error.lower()
-    if text.startswith("awaiting rule review"):
-        return ("Awaiting rule review",
-                "Review the draft at the path shown and save the approved key. Replay the same trace with OFFLINE=1.")
-    if text.startswith(("no matching pam answer key", "no matching reviewed pam answer key")):
-        return ("PAM answer key needed",
-                "To prepare a draft from the saved trace, run the PAM suite with OFFLINE=1 PAM_DRAFT=1 JUDGES=1.")
     if "no saved trace" in text:
         return ("No saved trace to replay",
                 "OFFLINE=1 replays the last saved trace of each case. Run the case once without OFFLINE=1.")
@@ -128,9 +122,8 @@ def first_issue(case: CaseResult) -> str:
     return ""
 
 
-LABELS = {"pam_decision_logic_correctness": "Scenario check (Athena's example complaints)",
-          "pam_reference_agreement": "All-combinations check (every possible set of answers)",
-          "pam_plan_actions": "Plan check (actions for Not upheld)"}
+LABELS = {"pam_rules": "Decision rules check",
+          "pam_actions": "Actions check (Not upheld)"}
 
 
 def label(name: str) -> str:

@@ -41,14 +41,13 @@ class SuiteContext:
     offline: bool                    # replay saved traces instead of calling the agent
     client: ModuleType | None        # agents/<agent>/client.py, for agents that aren't Google ADK
     parser: ModuleType | None        # agents/<agent>/parser.py, optional Python on top of the YAML
-    draft_missing: bool = False
 
 
 # --- the suite --------------------------------------------------------------------------------------
 
 def run_suite(agent_name: str, suite_name: str, *, offline: bool = False, reps: int = 1,
               build: str = "", judges: bool = True, case_ids: list[str] | None = None,
-              metrics: list[str] | None = None, draft_missing: bool = False) -> Run:
+              metrics: list[str] | None = None) -> Run:
     """Run every case of one suite `reps` times, save and return the Run.
     `case_ids` / `metrics` narrow the cases / metrics; judges=False disables LLM evaluation."""
     agent = load_agent(agent_name)
@@ -73,8 +72,7 @@ def run_suite(agent_name: str, suite_name: str, *, offline: bool = False, reps: 
               targets=dict(suite.targets), consistency=dict(agent.consistency))
     ctx = SuiteContext(agent=agent, suite=suite, run=run, offline=offline,
                        parser=_load_agent_module(agent, "parser.py"),
-                       client=_load_agent_module(agent, "client.py"),
-                       draft_missing=draft_missing and judges)
+                       client=_load_agent_module(agent, "client.py"))
 
     for case in cases:
         for rep in range(reps):
@@ -168,14 +166,9 @@ def read_fields(ctx: SuiteContext, case: dict[str, Any], trace: dict[str, Any]) 
                 f"required field(s) {missing} not found in the trace — has the trace format changed? "
                 f"Check with: make fields AGENT={agent.name} SUITE={ctx.suite.name} CASE={case['test_case_id']}")
         fields.update({k: v for k, v in values.items() if not is_empty(v) or k not in fields})
-    if ctx.parser and (hasattr(ctx.parser, "parse_for_run") or hasattr(ctx.parser, "parse")):
+    if ctx.parser and hasattr(ctx.parser, "parse"):
         try:
-            if hasattr(ctx.parser, "parse_for_run"):
-                parsed = ctx.parser.parse_for_run(trace, case, metrics=ctx.suite.metrics,
-                                                  draft_missing=ctx.draft_missing)
-            else:
-                parsed = ctx.parser.parse(trace, case)
-            fields.update(parsed or {})
+            fields.update(ctx.parser.parse(trace, case) or {})
         except ConfigError as exc:
             raise CaseCouldNotRun(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
@@ -252,7 +245,7 @@ def _readers(ctx: SuiteContext, lookup_errors: list[str]) -> str:
 
 
 DETAIL_TEXT_LIMIT = 4000
-KEEP_WHOLE = {"pam_answer_key", "pam_plan_key"}      # saved uncut: the report publishes the full answer key
+KEEP_WHOLE: set[str] = set()      # fields saved uncut (none today)
 
 
 def _for_display(fields: dict[str, Any]) -> dict[str, Any]:

@@ -1,8 +1,8 @@
 # Resolution Agent: SME review sheet for PAM runs.
-# make review-sheet AGENT=resolution_agent SUITE=pam_full [RUN=..]
+# make review-sheet AGENT=resolution_agent SUITE=pam [RUN=..]
 #
 # One row per case and run (REPS > 1 adds a Run column), so reviewers can compare the PAM
-# across repeated runs. The framework adds the M01 and M02 score columns, the case result,
+# across repeated runs. The framework adds the PAM check columns, the case result,
 # the SME verdict and notes, and the raw agent output.
 
 columns:

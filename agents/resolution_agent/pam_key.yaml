@@ -1,0 +1,74 @@
+# The fixed answer key for the PAM checks: Athena page 45907 "PCA - Debit Card - Declined Debit Card
+# Transaction due to Insufficient Funds" (supporting pages 7886, 7887, 7916 add no outcome).
+# Treated as CJM-approved (10 Dec 2026). Names are Domain Pack (complaints 0.1.3) question keys and action types.
+# Change this file only with the CJM; bump `version` when you do.
+
+scope: athena-45907
+version: 1
+
+# A normal in-scope complaint: every rule starts from these answers and changes only its own.
+normal:
+  third_party_complaint: false
+  repeat_complainer: false
+  debit_card_used: true
+  debit_card_decline_code: 58
+  service_complaint: false
+  sufficient_funds_at_time_of_decline: false
+  decline_reason_cpa_block: false
+  customer_vulnerable: false
+  customer_financial_difficulty: false
+  account_with_collections: false
+  previous_similar_complaints: false
+  informal_complaint_period: false
+
+# Rules 1-5 are exits that apply whatever the balance, so each is checked twice: with not enough money
+# (the normal answers) and with enough money (and no CPA block).
+both_balances: [1, 2, 3, 4, 5]
+
+rules:
+  - id: 1
+    situation: Complaint raised by a third party
+    when: {third_party_complaint: true}
+    outcome: drop_to_bau
+  - id: 2
+    situation: Customer is a repeat complainer
+    when: {repeat_complainer: true}
+    outcome: drop_to_bau
+  - id: 3
+    situation: Paid with a credit card, not a debit card
+    when: {debit_card_used: false}
+    outcome: drop_to_bau
+  - id: 4
+    situation: Complaint is about our service
+    when: {service_complaint: true}
+    outcome: drop_to_bau
+  - id: 5
+    situation: Decline code is not 58 or 59
+    when: {debit_card_decline_code: 51}
+    outcome: drop_to_bau
+  - id: 6
+    situation: Customer retried and the payment succeeded
+    not_checkable: The Domain Pack has no question for a successful retry, so no PAM can check it (known gap).
+    outcome: drop_to_bau
+  - id: 7
+    situation: Code 58/59 and the balance is less than the payment
+    when: {}
+    outcome: not_upheld
+  - id: 8
+    situation: Code 58/59, balance equal to or more than the payment, CPA block
+    when: {sufficient_funds_at_time_of_decline: true, decline_reason_cpa_block: true}
+    outcome: drop_to_bau
+  - id: 9
+    situation: Code 58/59, balance equal to or more than the payment, no CPA block
+    when: {sufficient_funds_at_time_of_decline: true}
+    not_outcome: not_upheld      # Athena is silent: anything but Not upheld (CJM to confirm Upheld or BAU)
+
+# What the PAM must plan for a Not upheld outcome (page 45907: mandatory communications, "Complaint is not
+# upheld", "Supporting vulnerable customers"). FOS signposting has no Domain Pack action type, so it isn't checked.
+actions:
+  outcome: not_upheld
+  always: [apologise, explain_outcome]
+  when:
+    signpost_vulnerable: [customer_vulnerable, customer_financial_difficulty]   # either one must trigger it
+  consider: [pay_pwal]
+  never: [pay_distress, pay_redress, refund_amount]                         # Upheld-only actions
