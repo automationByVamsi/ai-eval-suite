@@ -40,30 +40,10 @@ Each live run also keeps the latest Complaints Workflow response for each compla
 is saved even when the handoff is incomplete. A new run for the same reference replaces the file. The
 folder is git-ignored because the files contain complaint data.
 
-## End-to-end run (answering as the complaint manager)
+## End-to-end run
 
-The `e2e` suite runs one Complaints Workflow session from complaint reference to letter, sending
-the same messages the UI sends:
-
-1. the complaint reference (Fact Find, Analysis, Resolution Agent case run)
-2. `resolution-answers`: answers to the questions the UI would show, taken from `input.e2e.answers`
-   (yes/no as JSON `true`/`false`, numbers as numbers). Each question's `appears_when` rule decides
-   whether it is shown.
-3. `accept-suggested-decision`, with `input.e2e.colleague_extension`
-4. `confirm-customer-communications` (letter and email)
-
-Then it reads the whole session back (`GET /apps/{app}/users/{user}/sessions/{id}`), so the trace
-holds every agent's state. A shown question with no answer stops the run with
-`UNANSWERABLE_QUESTION`. Answers that weren't asked are listed in `e2e_unused_answers`.
-
-```bash
-make run AGENT=resolution_agent SUITE=e2e JUDGES=0
-```
-
-Sample case: `testdata/e2e/E2E_001_NC10012534.json`. The trace is saved under
-`outputs/traces/resolution_agent/e2e/`. `agentOutput` shows the route, outcome, PWAL, fulfilment
-status and whether a letter was made. Every request carries `custom_metadata.caseHandlerName`, as the UI's does (the letter step fails
-without it): set `COMPLAINTS_WORKFLOW_CASE_HANDLER_NAME` (default `Eval Tester`).
+The whole Complaints Workflow (Fact Find to letter), answering as the complaint manager, is its own
+agent: see [agents/complaints_workflow](../complaints_workflow/README.md).
 
 ## Edit and replay a standalone request
 

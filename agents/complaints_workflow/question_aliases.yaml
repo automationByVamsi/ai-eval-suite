@@ -1,0 +1,6 @@
+# The Resolution Agent's question keys can change between runs. When a run stops with
+# UNANSWERABLE_QUESTION, or a key shows up in e2e_unknown_questions, add the new key here as a
+# variant of the answer key it means. Test cases keep using the key on the left.
+#
+# Format:  answer_key_used_in_test_cases: [other_key_the_agent_asked_the_same_thing_with, ...]
+# Example: sufficient_funds_at_time_of_decline: [customer_had_sufficient_funds]

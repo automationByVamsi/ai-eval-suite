@@ -1,0 +1,17 @@
+# Complaints Workflow: deterministic checks, kept to facts that have one right answer.
+# Everything that needs judgement is an LLM judge (agent.yaml). Types: see the top of src/fields/checks.py.
+checks:
+  journey:                    # did every stage run?
+    no_pipeline_error:  {type: not_matches, field: pipeline_error, patterns: ["."]}   # e.g. UNANSWERABLE_QUESTION
+    e2e_run_completed:  {type: one_of, field: fulfilment_stage, values: [completed]}  # letter and email made
+    letter_readable:    {type: not_matches, field: letter_read_error, patterns: ["."]}
+
+  decision:                   # against the test case's expected block
+    outcome_correct:    {type: all_in, field: outcome, expected: outcome}
+    pwal_correct:       {type: all_in, field: pwal_amount, expected: pwal_amount}
+
+  diagnostics:                # shown in the report, never fail a case
+    no_question_drift:  {type: range, field: unknown_question_count, min: 0, max: 0, diagnostic: true}
+    decision_backed_by_system_data: {type: range, field: system_confirmed_inputs, min: 1, diagnostic: true}
+    analysis_within_60s:   {type: range, field: analysis_latency_ms, max: 60000, diagnostic: true}
+    resolution_within_180s: {type: range, field: resolution_latency_ms, max: 180000, diagnostic: true}

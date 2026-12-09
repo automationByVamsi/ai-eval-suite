@@ -96,3 +96,105 @@ response_alignment:                 # does the response fit what the user asked 
   pegasus: ResponseAlignment        # 1-10 scale, normalised to 0..1
   module: agentic
   columns: {question: query, answer: agent_response, background: background, expected_answer: expected_response}
+
+# --- Complaints Workflow, end to end (agents/complaints_workflow) -------------------------------------
+# Custom criteria, so DeepEval GEval (Pegasus has no custom-criteria metric). Each agent.yaml entry says
+# which trace fields go in as question / answer / contexts. Pegasus built-ins used there as well:
+# hallucination (analysis narrative) and response_alignment (letter vs the customer's ask).
+
+factfind_display_faithfulness:
+  description: "Fact Find: does what the colleague sees (customer, accounts, notes, events) match what the bank's systems returned?"
+  needs: [question, answer, contexts]
+  criteria: >-
+    The actual output is the customer and case information a complaints tool shows a complaint manager.
+    The retrieval context is what the bank's systems returned for this complaint. Check that every
+    detail shown (names, ages, dates of birth, addresses, accounts, balances, related parties, support
+    needs, contact notes, card events, transcripts) appears in the retrieval context with the same value.
+    Penalise any shown detail that is missing from, different to, or invented beyond the retrieval
+    context, and any detail in the context about the complaint's customer that matters to the complaint
+    but is not shown. Ignore layout, ordering and formatting.
+
+complaint_claim_extraction:
+  description: "Analysis: were the customer's claims and complained-about transactions pulled out of the complaint correctly?"
+  needs: [question, answer]
+  criteria: >-
+    The input is a customer's complaint. The actual output is what the system extracted from it: the
+    customer's claims, and each transaction they complain about (amount, merchant or beneficiary, date,
+    whether it was declined). Check that every claim and every transaction detail in the complaint is
+    captured with the right value, that nothing is invented, and that nothing important is missing.
+    Rewording is fine.
+
+transaction_match_judgement:
+  description: "Analysis: did the agent pick the right transaction(s) for the complaint, or correctly find none?"
+  needs: [question, answer, contexts]
+  criteria: >-
+    The input is a customer's complaint. The retrieval context is the list of candidate transactions
+    from the customer's account. The actual output is the system's decision on which candidate
+    transactions are the ones complained about (it may find none), with its reasoning and confidence.
+    Judge whether the decision is right: a candidate that matches the complaint on amount, merchant and
+    date should be chosen; none should be chosen when no candidate matches; and the reasoning should
+    give the real reason. Penalise wrong matches, missed matches, overconfidence, and reasoning that
+    contradicts the candidates.
+
+question_quality:
+  description: "Resolution: are the questions asked of the complaint manager needed, clear, and not already answered by the case data?"
+  needs: [question, answer, contexts]
+  criteria: >-
+    The input is a customer's complaint. The retrieval context holds the procedure's decision rules and
+    what the case data could not confirm. The actual output is the list of questions the system asked
+    the complaint manager. Score higher when each question is needed by a decision rule, is clear and
+    answerable by a complaint manager, and does not ask for something the case data already shows.
+    Penalise questions no rule needs, ambiguous or two-in-one questions, and missing questions that a
+    rule needs to reach an outcome.
+
+decision_soundness:
+  description: "Resolution: does the decision, its rationale and the rule path follow from the answers and the procedure?"
+  needs: [question, answer, contexts]
+  criteria: >-
+    The input is the complaint manager's answers to the case questions. The retrieval context is the
+    procedure's decision rules. The actual output is the decision, its rationale and the rule path the
+    system took. Judge whether applying the rules to those answers leads to this decision, whether the
+    path taken matches the answers, and whether the rationale is accurate and consistent with both.
+    Penalise a decision, path or rationale that contradicts the answers or the rules.
+
+letter_claim_grounding:
+  description: "Fulfilment: is every factual claim in the customer letter supported by the case, the answers or the decision?"
+  needs: [question, answer, contexts]
+  criteria: >-
+    The actual output is the final response letter sent to the customer. The retrieval context is
+    everything the letter may rely on: the complaint, the complaint manager's answers, the decision and
+    its rationale, and the customer and case details. Check every factual statement in the letter (what
+    happened, what the bank found and why, amounts, dates, payments, previous offers or contacts) is
+    supported by the retrieval context. Standard regulatory and contact wording (Financial Ombudsman
+    rights, opening hours, how to get in touch) needs no support. Penalise every unsupported or
+    contradicted statement heavily, even a single one.
+
+letter_explains_decision:
+  description: "Fulfilment: does the letter state the same outcome and reason as the decision, clearly and without contradicting itself?"
+  needs: [question, answer]
+  criteria: >-
+    The input is the complaint decision, its rationale and the rule path taken. The actual output is the
+    letter to the customer. Judge whether the letter states the same outcome, explains the same reason in
+    plain words a customer understands, states any payment amount correctly, and does not contradict
+    itself (for example saying a payment will be made in one place and has been made in another).
+    Penalise a different outcome or reason, a wrong amount, internal jargon, and self-contradiction.
+
+email_matches_letter:
+  description: "Fulfilment: does the customer email agree with the letter (outcome, amounts, summary)?"
+  needs: [question, answer]
+  criteria: >-
+    The input is the final response letter. The actual output is the email sent to the customer with
+    it. Judge whether the email agrees with the letter on the complaint summary, the outcome and any
+    amounts, and adds nothing the letter contradicts. Ignore email formatting and standard wording.
+
+e2e_story_consistency:
+  description: "Whole journey: do the summary, analysis, decision and letter tell one consistent story?"
+  needs: [question, answer]
+  criteria: >-
+    The input is a customer's complaint. The actual output shows, in order, what each stage of a
+    complaints workflow produced for it: the complaint summary, the transaction analysis, the complaint
+    manager's answers, the decision, and the letter to the customer. Judge whether they tell one
+    consistent story: the same transaction, amount, merchant and date throughout; a decision consistent
+    with the answers and the analysis; and a letter consistent with the decision. Penalise any
+    contradiction between stages, and any later stage that states as fact something no earlier stage
+    established.

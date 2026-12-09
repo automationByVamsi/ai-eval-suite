@@ -17,5 +17,6 @@ _worktrees/
 outputs/*
 !outputs/traces/
 /outputs/traces/resolution_agent/
+/outputs/traces/complaints_workflow/
 /agents/resolution_agent/Resolution Agent Case Input/
 /agents/resolution_agent/Complaints Workflow Response/

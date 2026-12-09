@@ -1,0 +1,106 @@
+# Complaints Workflow, end to end: Fact Find -> Analysis -> Resolution Agent -> Fulfilment, in one session.
+# client.py / e2e.py play the complaint manager: answer the Resolution Agent's questions, accept the
+# decision, confirm the letter and email. Every stage is judged from the one session trace (no API calls).
+#
+# Run:    make run AGENT=complaints_workflow SUITE=e2e
+# Report: make report AGENT=complaints_workflow SUITE=e2e      (one HTML file for the run)
+# Replay: make run AGENT=complaints_workflow SUITE=e2e FLAGS=--offline   (judges the saved traces again)
+
+connection:
+  base_url: ${COMPLAINTS_WORKFLOW_BASE_URL}
+  base_path: ${COMPLAINTS_WORKFLOW_BASE_PATH:-}
+  app_name: ${COMPLAINTS_WORKFLOW_APP_NAME:-complaints_workflow_experimental}
+  user_id: ${COMPLAINTS_WORKFLOW_USER_ID:-eval_user}
+  timeout_s: 300
+  retries: 0
+  message_key: ${COMPLAINTS_WORKFLOW_MESSAGE_KEY:-new_message}
+  run_fields:               # the UI sends the case handler's name; the letter step fails without it
+    custom_metadata:
+      caseHandlerName: "${COMPLAINTS_WORKFLOW_CASE_HANDLER_NAME:-Eval Tester}"
+
+input_field: complaint_reference
+message:
+  format: json
+  fields: {complaint_reference: complaint_reference, e2e: e2e}
+
+# Judges, stage by stage. Criteria are in metric_library.yaml; here: which fields each judge reads.
+metrics:
+  # --- Stage 1: Fact Find
+  factfind_display_faithfulness:
+    {threshold: 0.8, question: complaint_verbatim, answer: factfind_display, contexts: factfind_sources}
+  complaint_summary_faithfulness:          # DeepEval SummarizationMetric
+    {type: summarization, threshold: 0.7, question: complaint_verbatim, answer: complaint_summary}
+
+  # --- Stage 2: Analysis Agent
+  complaint_claim_extraction:
+    {threshold: 0.8, question: complaint_verbatim, answer: extracted_complaint}
+  transaction_match_judgement:
+    {threshold: 0.8, question: complaint_verbatim, answer: match_result, contexts: candidate_transactions_list}
+  analysis_narrative_grounding:            # Pegasus Hallucination: 0.66 = raw 7/10 ("minimal" passes)
+    type: hallucination
+    threshold: 0.66
+    question: complaint_verbatim
+    answer: analysis_insights
+    contexts: analysis_evidence
+
+  # --- Stage 3: Resolution Agent
+  retrieval_relevance:                     # DeepEval ContextualRelevancyMetric
+    {type: contextual_relevancy, threshold: 0.7, question: complaint_verbatim, answer: retrieval_query,
+     contexts: retrieved_pages}
+  question_quality:
+    {threshold: 0.7, question: complaint_verbatim, answer: question_labels, contexts: question_context}
+  decision_soundness:
+    {threshold: 0.8, question: colleague_answers, answer: decision_explanation, contexts: procedure_rules}
+
+  # --- Stage 4: Fulfilment
+  letter_claim_grounding:
+    {threshold: 0.8, question: complaint_verbatim, answer: letter_text, contexts: case_facts}
+  letter_explains_decision:
+    {threshold: 0.8, question: decision_explanation, answer: letter_text}
+  responds_to_customer_ask:                # Pegasus ResponseAlignment
+    type: response_alignment
+    threshold: 0.7
+    question: complaint_verbatim
+    answer: letter_text
+    background: >-
+      The question is a bank customer's complaint. The response is the bank's final response letter to
+      that customer. Judge whether the letter answers what the customer actually asked for (an
+      explanation, a refund, an apology...) and does not discuss things they did not raise. Standard
+      regulatory wording such as Financial Ombudsman rights is expected and is not off-topic.
+  email_matches_letter:
+    {threshold: 0.7, question: letter_text, answer: email_text}
+
+  # --- Whole journey
+  e2e_story_consistency:
+    {threshold: 0.8, question: complaint_verbatim, answer: journey_story}
+
+# With REPS > 1: consistent = same outcome every run, and the decision judge passes every time.
+consistency:
+  same: outcome
+  all_pass: [decision_soundness]
+  report: [pwal_amount, questions_asked]
+
+# checks: all | none | [group or check names] (checks.yaml). targets: pass rate needed across the run.
+suites:
+  e2e:                       # every stage judged, one complaint scenario per case
+    metrics: [factfind_display_faithfulness, complaint_summary_faithfulness,
+              complaint_claim_extraction, transaction_match_judgement, analysis_narrative_grounding,
+              retrieval_relevance, question_quality, decision_soundness,
+              letter_claim_grounding, letter_explains_decision, responds_to_customer_ask, email_matches_letter,
+              e2e_story_consistency]
+    checks: all
+    targets:
+      error_rate: 0.05
+      e2e_run_completed: 1.0
+      outcome_correct: 1.0
+      pwal_correct: 1.0
+      decision_soundness: 0.95
+      letter_claim_grounding: 0.95
+      letter_explains_decision: 0.95
+
+  smoke:                     # did the journey run end to end, with the right outcome? no judges, no CORTEX
+    testdata: testdata/e2e
+    traces: e2e
+    metrics: []
+    checks: [journey, decision]
+    targets: {error_rate: 0.05, e2e_run_completed: 1.0, outcome_correct: 1.0}

@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 
-from agents.resolution_agent import e2e
 from src.clients.adk_client import call_agent as call_adk
 from src.core.exceptions import AgentCallError
 from src.utils.adk_trace import state
@@ -22,10 +21,7 @@ def call_agent(settings: dict[str, Any], message: str) -> dict[str, Any]:
     if not settings.get("base_url"):
         raise AgentCallError("Set RESOLUTION_AGENT_BASE_URL in env/.env.resolution_agent")
     if message.lstrip().startswith("{"):
-        data = json.loads(message)
-        if "e2e" in data:
-            return e2e.run(_workflow_settings(settings), str(data["complaint_reference"]), data["e2e"])
-        payload = data.get("resolution_input")
+        payload = json.loads(message).get("resolution_input")
         if not isinstance(payload, dict) or any(
             key not in payload for key in (*HANDOFF_KEYS, "schema_version")
         ):

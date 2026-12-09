@@ -9,6 +9,7 @@ against release targets. Adding an agent is a new folder of YAML under `agents/`
 | Agent | Folder | Details |
 |---|---|---|
 | Knowledge Agent — answers colleagues' questions from the knowledge base (RAG) | `agents/knowledge_agent/` | [README](agents/knowledge_agent/README.md) |
+| Complaints Workflow — Fact Find → Analysis → Resolution → Fulfilment, end to end | `agents/complaints_workflow/` | [README](agents/complaints_workflow/README.md) |
 
 ## Contents
 

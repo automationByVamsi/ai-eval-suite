@@ -1,0 +1,68 @@
+# Complaints Workflow, end to end: fields read from each session trace (JMESPath, see src/fields/extract.py).
+# state = every stateDelta in the session merged; trace = the saved trace (e2e.py adds e2e_* keys).
+# parser.py adds: letter_text, letter_read_error, email_text, decision_explanation, case_facts.
+# Preview: make fields AGENT=complaints_workflow SUITE=e2e CASE=E2E_001_NC10012534
+
+fields:
+  # --- The journey -----------------------------------------------------------------------------------
+  complaint_verbatim: {path: [state.normalised_complaint.complaint_verbatim,
+                              state.input_normaliser_passthrough.complaint_verbatim], required: true}
+  pipeline_error:     trace.pipeline_error            # driver stopped (e.g. UNANSWERABLE_QUESTION)
+  e2e_steps:          trace.e2e_steps                 # each message sent, with its latency
+  session_latency_ms: state.session_latency.session_latency_ms
+  component_latencies: state.session_latency.component_latencies
+  analysis_latency_ms:  {path: "state.session_latency.component_latencies[?component=='Analysis Workflow'].latency_ms | [0]"}
+  resolution_latency_ms: {path: "state.session_latency.component_latencies[?component=='Resolution Workflow'].latency_ms | [0]"}
+  tokens_and_cost:    state.cost_summary              # partial today: covers one small LLM call only
+
+  # --- Stage 1: Fact Find ------------------------------------------------------------------------------
+  complaint_summary:  {path: state.complaint_summary, join: "\n"}   # the bullets the colleague sees
+  factfind_display:   state.final_agent_response.spec.fact_find     # what the UI shows: customer, accounts, notes
+  # What the APIs returned (getComplaint + getCustomerSummary, contact notes, card freeze events, transcripts).
+  factfind_sources:   "[state.customer_summaries.structuredContent.result.value, state.contact_notes_by_party_id,
+                        state.audit_events_by_party_id, state.transcript_histories_by_party_id, state.complaint_case]"
+
+  # --- Stage 2: Analysis -------------------------------------------------------------------------------
+  extracted_complaint: "[state.normalised_complaint.customer_claims, state.normalised_complaint.complaint_related_transactions]"
+  candidate_transactions: state.predictive_reasoner_candidate_transactions_json
+  match_result:       state.predictive_reasoning_result # matched ids, rationale, confidence
+  match_status:       state.complaint_match_status      # found | none_found
+  analysis_insights:  {path: "state.all_cards[?layer_1_insight_card.why_unusual].join(': ', [capability, layer_1_insight_card.why_unusual])",
+                       join: "\n"}
+  analysis_evidence:  "[state.facts_ledger, state.summary_complaint_transaction_set_json, state.baseline_metadata,
+                        state.analysis_complexity_indicators]"
+
+  # --- Stage 3: Resolution Agent -----------------------------------------------------------------------
+  retrieval_query:    state.knowledge_request.query
+  retrieved_pages:    "state.evidence_set.pages[].content"
+  retrieved_titles:   "state.evidence_set.pages[].source.title"
+  ka_self_scores:     state.knowledge_agent_trace.scores       # the agent's own scores (shown, not judged)
+  procedure_judge_scores: state.procedure_judge_trace.scores
+  procedure_paths:    {path: "state.procedure_application_model.decision_paths[*].join(' → ', [join(' AND ', conditions[*].statement), outcome])",
+                       join: "\n"}
+  case_gaps:          "state.accepted_case.envelope.gaps[].reason"
+  questions_asked:    "state.resolution_request.questions[?type!='form_submit'].key"
+  question_labels:    {path: "state.resolution_request.questions[?type!='form_submit'].label", join: "\n"}
+  colleague_answers:  state.resolution_submission
+  outcome:            state.resolution_agent_result.decision.outcome
+  route:              state.resolution_agent_result.route
+  pwal_amount:        state.resolution_submission.pwal_amount
+  system_confirmed_inputs: {path: "length(state.case_adjudication_model.bindings[?status=='confirmed'])", default: 0}
+  human_only_inputs:  {path: "length(state.case_adjudication_model.bindings[?status=='human_provided'])", default: 0}
+
+  # Question drift (e2e.py): questions not answered by their own key in the test case.
+  e2e_questions:      trace.e2e_questions
+  unknown_questions:  trace.e2e_unknown_questions
+  unknown_question_count: {path: "length(trace.e2e_unknown_questions)", default: 0}
+
+  # --- Stage 4: Fulfilment -----------------------------------------------------------------------------
+  fulfilment_stage:   state.fulfilment.stage              # completed | failed
+  fulfilment_error:   state.fulfilment.error_details
+  fulfilment_actions: "state.fulfilment_plan.actions[].action_name"
+  executed_steps:     "state.workflow_captured_steps[].action"
+  failed_actions:     state.fulfilment_envelope.failed_actions
+
+  # --- Judge inputs that must be lists (contexts) --------------------------------------------------------
+  candidate_transactions_list: "[state.predictive_reasoner_candidate_transactions_json]"
+  question_context:   "[state.procedure_application_model.decision_paths[*].conditions[*].statement, state.accepted_case.envelope.gaps]"
+  procedure_rules:    state.procedure_application_model.decision_paths
