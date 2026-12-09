@@ -19,7 +19,7 @@ connection:
 input_field: complaint_reference
 message:
   format: json
-  fields: {complaint_reference: complaint_reference, resolution_input: resolution_input}
+  fields: {complaint_reference: complaint_reference, resolution_input: resolution_input, e2e: e2e}
 
 metrics:
   pam_decision_logic_correctness:
@@ -61,6 +61,10 @@ suites:
     checks: none
     traces: pam
   sanity:
+    metrics: []
+    checks: none
+  e2e:                      # Complaints Workflow end to end, answering as the complaint manager
+    testdata: testdata/e2e
     metrics: []
     checks: none
   standalone:

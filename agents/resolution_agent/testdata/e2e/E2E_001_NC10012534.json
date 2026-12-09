@@ -1,0 +1,27 @@
+{
+  "test_case_id": "E2E_001_NC10012534",
+  "description": "E01 no matching transaction. Not upheld with a £25 PWAL: the same answers the complaint manager gave in session 070ee6de (9 Dec 2026)",
+  "input": {
+    "complaint_reference": "NC10012534",
+    "e2e": {
+      "answers": {
+        "third_party_complaint": false,
+        "repeat_complainer": false,
+        "debit_card_used": true,
+        "debit_card_decline_code": 58,
+        "sufficient_funds_at_time_of_decline": false,
+        "decline_reason_cpa_block": false,
+        "service_complaint": false,
+        "pwal_amount": 25
+      },
+      "colleague_extension": "1580999",
+      "accept_decision": true,
+      "confirm_communications": true
+    }
+  },
+  "expected": {
+    "outcome": "not_upheld",
+    "pwal_amount": 25,
+    "letter_generated": true
+  }
+}

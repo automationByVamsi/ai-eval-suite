@@ -22,11 +22,7 @@ def call_agent(connection: dict[str, Any], message: str) -> dict[str, Any]:
     app = connection["app_name"]
     user = connection.get("user_id") or "eval_user"
     retries = int(connection.get("retries", 1))
-    client_args = {
-        "timeout": float(connection.get("timeout_s", 120)),
-        "verify": tls.httpx_verify(connection.get("verify_tls", True)),
-        "headers": _headers(connection.get("headers") or {}),
-    }
+    client_args = _client_args(connection)
 
     last_error: Exception | str | None = None
     for attempt in range(retries + 1):
@@ -64,6 +60,27 @@ def call_agent(connection: dict[str, Any], message: str) -> dict[str, Any]:
         if attempt < retries:
             time.sleep(2)
     raise AgentCallError(f"{app}: failed after {retries + 1} attempt(s): {last_error}")
+
+
+def get_session(connection: dict[str, Any], session_id: str) -> dict[str, Any]:
+    """Read a whole session (state and every event) with ADK's GET session endpoint."""
+    base = str(connection["base_url"]).rstrip("/") + str(connection.get("base_path") or "")
+    user = connection.get("user_id") or "eval_user"
+    try:
+        with httpx.Client(**_client_args(connection)) as http:
+            response = http.get(f"{base}/apps/{connection['app_name']}/users/{user}/sessions/{session_id}")
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise AgentCallError(f"{connection['app_name']}: could not read session {session_id}") from exc
+
+
+def _client_args(connection: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "timeout": float(connection.get("timeout_s", 120)),
+        "verify": tls.httpx_verify(connection.get("verify_tls", True)),
+        "headers": _headers(connection.get("headers") or {}),
+    }
 
 
 def _headers(headers: dict[str, Any]) -> dict[str, str]:
