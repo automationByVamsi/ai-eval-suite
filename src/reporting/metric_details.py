@@ -49,7 +49,7 @@ def _scenarios(result: Any, d: dict) -> str:
         f'<td>{ui.chip(_verdict_text(r), RESULT_KIND.get(r["status"], "plain"))}'
         f'{_small(r.get("reason") if r["status"] != "pass" or r.get("assumptions") else "")}</td></tr>'
         for r in d["scenarios"])
-    return (f'<div class="md-block"><div class="card-label">Step 3 · Test scenarios we wrote from Athena (M01)'
+    return (f'<div class="md-block"><div class="card-label">Step 3 · Scenario check: example complaints we wrote from Athena'
             f'<span class="count">{chips}</span></div><div class="caption">Each scenario is a complaint we made up '
             'from the Athena page, with the outcome Athena gives it. We ran it through the PAM and compared.</div>'
             '<div class="grid-wrap scroll-lg"><table class="grid"><tr><th>Scenario</th><th>Answers we gave</th>'
@@ -127,7 +127,7 @@ def _sweep(d: dict) -> str:
                 if isinstance(coverage, (int, float)) else ""))
     tiles = "".join(f'<span class="tile">{ui.chip(str(counts.get(key, 0)), kind)}<span>{ui.esc(name)}</span></span>'
                     for key, name, kind in BUCKETS if counts.get(key) or key == "agree")
-    parts = [f'<div class="card-label">Step 4 · Every possible combination of answers (M02)<span class="count">'
+    parts = [f'<div class="card-label">Step 4 · All-combinations check: every possible set of answers<span class="count">'
              f'{chips}</span></div><div class="tiles">{tiles}</div>']
 
     rows = "".join(

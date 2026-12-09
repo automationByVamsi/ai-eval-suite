@@ -68,7 +68,7 @@ def test_report_puts_the_summary_first_and_the_verdict_at_the_top_of_the_case():
     page = report_html(Run(agent="resolution_agent", suite="pam_full", run_id="r", cases=[case]))
     assert page.index('class="exec') < page.index('class="kpis"')
     assert page.index("pj-head") < page.index("Evaluation metrics<span")
-    assert "M02 · Agreement with Athena on every input" in page
+    assert "All-combinations check (every possible set of answers)" in page
 
 
 def test_cases_without_pam_metrics_get_nothing():

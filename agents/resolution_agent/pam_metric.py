@@ -72,7 +72,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
         reason += f" {undecided} not scored: Athena leaves undecided."
     if pam_question:
         reason += (f" {pam_question} not scored: they depend on a question the PAM added for a condition the "
-                   "Domain Pack can't ask (M02 compares them).")
+                   "Domain Pack can't ask (the all-combinations check compares them).")
     if assumed:
         reason += f" {assumed} scored assuming a condition the Domain Pack can't ask."
     return status, score, reason, {

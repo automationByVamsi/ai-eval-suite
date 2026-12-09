@@ -233,7 +233,7 @@ def _show_m02(result) -> None:
     """Agreement across every input combination, and where the PAM differs from Athena."""
     detail = result.details
     counts = detail.get("counts") or {}
-    st.markdown("#### M02 · Agreement with Athena on every input combination")
+    st.markdown("#### All-combinations check · every possible set of answers")
     columns = st.columns(4)
     columns[0].metric("Agreement", f"{result.score:.1%}" if result.score is not None else "—")
     columns[1].metric("Combinations", detail.get("combinations", 0))
@@ -246,7 +246,7 @@ def _show_m02(result) -> None:
 def _show_m01(case: CaseResult, result, key: str) -> None:
     """Put the scenario verdicts first and load raw diagnostics on demand."""
     detail = result.details
-    st.markdown("#### M01 · Decision logic correctness")
+    st.markdown("#### Scenario check · Athena's example complaints")
     columns = st.columns(4)
     columns[0].metric("Correctness", f"{result.score:.1%}" if result.score is not None else "—")
     columns[1].metric("Scored", f"{detail.get('passed', 0) + detail.get('failed', 0)} / {detail.get('planned', 0)}")
@@ -254,7 +254,7 @@ def _show_m01(case: CaseResult, result, key: str) -> None:
     columns[3].metric("Not scored", detail.get("non_evaluable", 0))
     st.caption(result.reason)
     if warning := case.details.get("pam_trace_warning"):
-        st.warning(f"M01 used the saved PAM. Final agent response reported an error: {warning}")
+        st.warning(f"The scenario check used the saved PAM. Final agent response reported an error: {warning}")
     rows = detail.get("scenarios") or []
     if rows:
         html(f"<style>{DETAILS_CSS}{JUSTIFICATION_CSS}</style>" + metric_details_html(result))

@@ -128,8 +128,8 @@ def first_issue(case: CaseResult) -> str:
     return ""
 
 
-LABELS = {"pam_decision_logic_correctness": "M01 · Decision logic vs Athena scenarios",
-          "pam_reference_agreement": "M02 · Agreement with Athena on every input"}
+LABELS = {"pam_decision_logic_correctness": "Scenario check (Athena's example complaints)",
+          "pam_reference_agreement": "All-combinations check (every possible set of answers)"}
 
 
 def label(name: str) -> str:
