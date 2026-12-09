@@ -44,7 +44,7 @@ def _consistency_row(case_id: str, reps: list[CaseResult], spec: dict) -> dict[s
     reasons = []
     if not evidence_ok:
         reasons.append(f"{field_label(same)} changed between runs ({overlap:.0%} in common)")
-    reasons += [f"{name} passed {p} of {n} runs" for name, (p, n) in passes.items() if p != n]
+    reasons += [f"{_words(name)} passed {p} of {n} runs" for name, (p, n) in passes.items() if p != n]
     if errors:
         reasons.append(f"{errors} run(s) could not be evaluated")
 
@@ -67,6 +67,13 @@ def _judge_outcomes(reps: list[CaseResult], spec: dict) -> tuple[dict, dict]:
             reason = next((r.reason for r in results if r.reason), "")
             not_judged[name] = reason.removeprefix("skipped: ") or "skipped in every run"
     return passes, not_judged
+
+
+def _words(name: str) -> str:
+    """A metric name as the report shows it, lower-case first: 'scenario check (Athena's example complaints)'."""
+    from src.reporting.dashboard_parts import label     # here, not at the top: dashboard_parts is heavier
+    text = label(name)
+    return text[:1].lower() + text[1:]
 
 
 def field_label(field: str | None) -> str:

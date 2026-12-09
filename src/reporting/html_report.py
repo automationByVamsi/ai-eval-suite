@@ -26,6 +26,7 @@ from src.reporting import release
 from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
 from src.reporting.metric_details import DETAILS_CSS, metric_details_html, pam_setup_html
+from src.reporting.pam_consistency import PAM_CONSISTENCY_CSS, pam_consistency_html
 from src.reporting.pam_justification import (JUSTIFICATION_CSS, not_run_reason, pam_justification,
                                               answer_key_html, pam_justification_html, plan_key_html,
                                               run_summary_html)
@@ -443,23 +444,32 @@ def _consistency(run: Run, consistency_rows: list[dict]) -> str:
             chips.append(ui.chip(f"{ui.label(name).lower()} passed {k} of {n}", "good-soft" if k == n else "bad-soft"))
         for field, overlap in row["also"].items():
             chips.append(ui.chip(f"{release.field_label(field)}: {overlap:.0%} in common", "ghost"))
-        grid = ui.pages_by_run(reps)
         body = (f'<div class="question">{ui.esc(reps[0].question or "-")}</div>'
                 f'<div class="stat-line">{"".join(chips)}</div>')
+        runs = "".join(_card(f'<div class="stat-line">{ui.chip(f"Run {c.rep + 1}", "accent")}'
+                             f'{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}'
+                             + "".join(ui.chip(f"{ui.label(r.name)}: {r.status}", STATUS_KIND.get(r.status, "muted") + "-soft")
+                                       for r in ui.split(c)[0])
+                             + f'</div>{_answer_html(c.answer) if c.answer else "<em>No answer.</em>"}')
+                       for c in reps)
+        if pam := pam_consistency_html(reps):     # Resolution Agent: what changed between runs, raw output folded away
+            body += (pam + '<details class="pc-raw" style="margin-top:14px"><summary class="card-label">'
+                     "Each run's full output</summary>" + runs + "</details>")
+            out.append(_case_block(row, ok, why, body))
+            continue
+        grid = ui.pages_by_run(reps)
         if grid:
             body += ('<div class="card-label">Pages used in each run</div>' + ui.pages_grid_html(grid, len(reps))
                      + '<div class="caption">Highlighted rows changed between runs.</div>')
-        body += '<div class="card-label" style="margin-top:14px">The answer in each run</div>'
-        body += "".join(_card(f'<div class="stat-line">{ui.chip(f"Run {c.rep + 1}", "accent")}'
-                              f'{ui.chip(c.status.upper(), STATUS_KIND[c.status] + "-soft")}'
-                              + "".join(ui.chip(f"{ui.label(r.name)}: {r.status}", STATUS_KIND.get(r.status, "muted") + "-soft")
-                                        for r in ui.split(c)[0])
-                              + f'</div>{_answer_html(c.answer) if c.answer else "<em>No answer.</em>"}')
-                        for c in reps)
-        out.append(f'<details class="case"{" open" * (not ok)}><summary><span class="st '
-                   f'{"good" if ok else "bad"}">{"CONSISTENT" if ok else "INCONSISTENT"}</span><b>'
-                   f'{ui.esc(row["case"])}</b> · {ui.esc(why)}</summary><div class="case-body">{body}</div></details>')
+        body += '<div class="card-label" style="margin-top:14px">The answer in each run</div>' + runs
+        out.append(_case_block(row, ok, why, body))
     return "".join(out)
+
+
+def _case_block(row: dict, ok: bool, why: str, body: str) -> str:
+    return (f'<details class="case"{" open" * (not ok)}><summary><span class="st '
+            f'{"good" if ok else "bad"}">{"CONSISTENT" if ok else "INCONSISTENT"}</span><b>'
+            f'{ui.esc(row["case"])}</b> · {ui.esc(why)}</summary><div class="case-body">{body}</div></details>')
 
 
 def _baseline(run: Run) -> str:
@@ -630,7 +640,7 @@ td.hm { width:26px; height:22px; border-radius:4px; }
 .bar-fill.accentbg { background:var(--accent); }
 .cell-text { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 .grid td .jv { min-width:420px; }
-""" + JSON_CSS + DETAILS_CSS + JUSTIFICATION_CSS
+""" + JSON_CSS + DETAILS_CSS + JUSTIFICATION_CSS + PAM_CONSISTENCY_CSS
 
 _JS = """<script>
 document.addEventListener('click', function (e) {

@@ -9,6 +9,7 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting import release
 from src.reporting.dashboard_style import html
+from src.reporting.pam_consistency import PAM_CONSISTENCY_CSS, pam_consistency_html
 
 
 def show_consistency_tab(run: Run, consistency_rows: list[dict]) -> None:
@@ -47,6 +48,10 @@ def show_case(row: dict, reps: list[CaseResult], spec: dict) -> None:
     with st.expander(title, icon=":material/check_circle:" if ok else ":material/cancel:", expanded=not ok):
         html(f'<div class="question">{ui.esc(reps[0].question or "-")}</div>')
         show_stats_line(row, spec)
+        if pam := pam_consistency_html(reps):    # Resolution Agent: what changed between runs
+            html(f"<style>{PAM_CONSISTENCY_CSS}</style>{pam}")
+            show_each_run(reps, "Each run's full output")
+            return
         show_pages_grid(reps)
         show_each_run(reps)
 
@@ -93,9 +98,9 @@ def show_pages_grid(reps: list[CaseResult]) -> None:
                "Highlighted rows changed between runs.")
 
 
-def show_each_run(reps: list[CaseResult]) -> None:
+def show_each_run(reps: list[CaseResult], title: str = "The answer in each run") -> None:
     """Draw one tab per run with that run's answer and scores."""
-    html('<div class="card-label" style="margin-top:14px">The answer in each run</div>')
+    html(f'<div class="card-label" style="margin-top:14px">{ui.esc(title)}</div>')
     for tab, case in zip(st.tabs([f"Run {c.rep + 1}" for c in reps]), reps, strict=True):
         with tab:
             show_repetition(case)
