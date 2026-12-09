@@ -190,9 +190,10 @@ def _evaluate(judge: Any, data: Any, name: str) -> Any:
     def evaluate(**extra: Any) -> Any:
         return judge.evaluate(**data, **extra) if isinstance(data, dict) else judge.evaluate(data, **extra)
 
-    if name not in _NO_TEMPERATURE:
+    temperature = judge_temperature()
+    if temperature is not None and name not in _NO_TEMPERATURE:
         try:
-            return evaluate(temperature=judge_temperature())
+            return evaluate(temperature=temperature)
         except TypeError as exc:
             if "temperature" not in str(exc):      # a real error inside evaluate(), not the keyword
                 raise

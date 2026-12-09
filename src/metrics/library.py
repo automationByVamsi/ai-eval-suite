@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import functools
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
@@ -33,9 +33,15 @@ def _file() -> dict[str, Any]:
 
 
 @functools.cache
-def judge_temperature() -> float:
-    """Return the judge LLM temperature from metric_library.yaml (default 0.0)."""
+def judge_temperature() -> Optional[float]:
+    """Return the judge LLM temperature from metric_library.yaml (default 0.0).
+
+    None (`judge_temperature: null`) means "don't send one": some models (e.g. gemini-3.7-flash)
+    reject the parameter, so judges then run at the model's default.
+    """
     value = _file().get("judge_temperature", 0.0)
+    if value is None:
+        return None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
         raise ConfigError(f"{paths.METRIC_LIBRARY.name}: judge_temperature must be a number from 0 to 1 "
                           f"(got {value!r})")

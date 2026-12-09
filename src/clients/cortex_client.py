@@ -49,7 +49,7 @@ class CortexLLM(DeepEvalBaseLLM):
     def __init__(self) -> None:
         """Set up the HTTP client and chat URL for the configured auth mode."""
         # DeepEvalBaseLLM.__init__ sets self.model = load_model(), so the model name lives in model_id.
-        self.model_id = os.environ.get("CORTEX_MODEL", "vertex_ai/gemini-2.5-pro")
+        self.model_id = os.environ.get("CORTEX_MODEL", "vertex_ai/gemini-3.7-flash")
         self.retries = int(os.environ.get("CORTEX_RETRIES", "2"))
         timeout = float(os.environ.get("CORTEX_TIMEOUT_S", "60"))
         self.mode = auth_mode()
@@ -77,8 +77,10 @@ class CortexLLM(DeepEvalBaseLLM):
     def generate(self, prompt: str, schema: Any = None) -> Any:
         """Send one prompt and return the text, or an instance of `schema` parsed from the JSON answer."""
         from src.metrics.library import judge_temperature
-        body = {"model": self.model_id, "temperature": judge_temperature(),
-                "messages": [{"role": "user", "content": prompt}]}
+        body = {"model": self.model_id, "messages": [{"role": "user", "content": prompt}]}
+        temperature = judge_temperature()
+        if temperature is not None:            # None: the model rejects temperature, send none
+            body["temperature"] = temperature
         response = self._post_with_retries(body)
         text = strip_code_fence(response.json()["choices"][0]["message"]["content"])
         return text if schema is None else _to_schema(text, schema)
@@ -148,7 +150,7 @@ def deepeval_llm() -> CortexLLM:
 def pegasus_llm() -> Any:
     """Return the LLM object Pegasus metrics take (`llm=`), using the cortex_v2 or cortex_api adapter.
     Raises JudgeConfigError when api_key mode has no usable credentials."""
-    model = os.environ.get("PEGASUS_CORTEX_MODEL") or os.environ.get("CORTEX_MODEL") or "gemini-2.5-flash"
+    model = os.environ.get("PEGASUS_CORTEX_MODEL") or os.environ.get("CORTEX_MODEL") or "gemini-3.7-flash"
     if auth_mode() == "devkit":
         return _pegasus_model(adapter="cortex_v2", model_name=model, auth_mode="devkit",
                               cortex_env=os.environ.get("CORTEX_ENV", "").strip() or "prd")

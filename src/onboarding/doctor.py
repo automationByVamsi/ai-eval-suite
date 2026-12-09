@@ -60,7 +60,7 @@ def run_doctor(ping: bool = True) -> int:
     # api_key mode needs host + id + key; devkit mode needs the package and `make cortex-login`.
     mode = (os.environ.get("CORTEX_AUTH") or "api_key").strip().lower()
     line(OK if mode in ("api_key", "devkit") else FAIL, "CORTEX_AUTH", mode)
-    line(OK, "CORTEX_MODEL", os.environ.get("CORTEX_MODEL", "vertex_ai/gemini-2.5-pro (default)"))
+    line(OK, "CORTEX_MODEL", os.environ.get("CORTEX_MODEL", "vertex_ai/gemini-3.7-flash (default)"))
     ready = True
     if mode == "devkit":
         has_devkit = _installed("cortex")

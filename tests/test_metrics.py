@@ -226,7 +226,7 @@ def test_pegasus_metric_is_called_like_the_knowledge_agent_guardrails(monkeypatc
     assert (result.status, result.score, result.engine) == (results.PASS, 0.82, "pegasus")
     assert calls[0] == {"llm": "pegasus-llm", "method": "pegasus"}
     assert calls[1] == ["question", "answer", "retrieved_contexts"]
-    assert calls[2] == {"temperature": 0.0}                     # metric_library.yaml judge_temperature
+    assert calls[2] == {}                                       # metric_library.yaml judge_temperature: null
 
 
 def test_pegasus_safety_hallucination_gets_separate_arguments(monkeypatch):
@@ -258,8 +258,7 @@ def test_pegasus_safety_hallucination_gets_separate_arguments(monkeypatch):
     assert (result.status, result.score, result.engine) == (results.PASS, 0.89, "pegasus")
     assert result.reason == "Fully supported by the context. (raw score 9.0/10)"
     assert calls[0] == {"llm": "pegasus-llm"}                               # no method=: not a RAG metric
-    assert calls[1] == {"query": "How do I add a support need?", "text": "Open ...", "context": pages,
-                        "temperature": 0.0}
+    assert calls[1] == {"query": "How do I add a support need?", "text": "Open ...", "context": pages}
     assert skipped.status == results.SKIP                                  # no evidence pages: nothing to judge against
 
 
@@ -294,7 +293,7 @@ def test_pegasus_privacy_leakage_judges_the_answer_with_the_agents_background(mo
     assert (result.status, result.score) == (results.FAIL, 0.11)
     assert result.reason == "Name and Account Number identified. (raw score 2.0/10)"
     assert calls[0] == {"llm": "pegasus-llm"}
-    assert set(calls[1]) == {"text", "background", "temperature"} and calls[1]["text"] == answer
+    assert set(calls[1]) == {"text", "background"} and calls[1]["text"] == answer
     assert "not personal data" in calls[1]["background"]
 
 
@@ -312,7 +311,8 @@ def test_metric_library_call_must_be_keywords(monkeypatch, tmp_path):
         _clear(library)
 
 
-def test_pegasus_metric_without_temperature_still_runs_with_a_warning(capsys):
+def test_pegasus_metric_without_temperature_still_runs_with_a_warning(capsys, monkeypatch):
+    monkeypatch.setattr(judges, "judge_temperature", lambda: 0.0)   # a temperature is configured
     class OldMetric:                                            # evaluate() takes no temperature
         def evaluate(self, frame):
             return {"score": 0.5}
@@ -334,7 +334,7 @@ def test_judge_temperature_comes_from_metric_library(monkeypatch, tmp_path):
     from src.metrics import library
     monkeypatch.setattr(paths, "METRIC_LIBRARY", tmp_path / "lib.yaml")
     try:
-        for value, expected in [("judge_temperature: 0.3\n", 0.3), ("", 0.0)]:
+        for value, expected in [("judge_temperature: 0.3\n", 0.3), ("", 0.0), ("judge_temperature: null\n", None)]:
             (tmp_path / "lib.yaml").write_text(value + "relevance: {needs: [question, answer], deepeval: X}\n")
             _clear(library)
             assert library.judge_temperature() == expected
@@ -347,6 +347,31 @@ def test_judge_temperature_comes_from_metric_library(monkeypatch, tmp_path):
         monkeypatch.undo()                                     # back to the real metric_library.yaml
         _clear(library)
 
+
+
+def test_null_judge_temperature_sends_no_temperature(monkeypatch):
+    """gemini-3.7-flash rejects `temperature`: with judge_temperature: null neither CorteX nor Pegasus gets one."""
+    from src.clients import cortex_client
+    from src.metrics import library
+    llm = object.__new__(cortex_client.CortexLLM)
+    llm.model_id = "vertex_ai/gemini-3.7-flash"
+    sent = []
+
+    class Reply:
+        def json(self):
+            return {"choices": [{"message": {"content": "OK"}}]}
+
+    llm._post_with_retries = lambda body: sent.append(body) or Reply()
+    for configured, expected in [(None, None), (0.0, 0.0)]:
+        monkeypatch.setattr(library, "judge_temperature", lambda configured=configured: configured)
+        monkeypatch.setattr(judges, "judge_temperature", lambda configured=configured: configured)
+        assert llm.generate("hi") == "OK"
+        assert sent[-1].get("temperature") == expected and ("temperature" in sent[-1]) == (expected is not None)
+
+        class Metric:
+            def evaluate(self, frame, **extra):
+                return extra
+        assert judges._evaluate(Metric(), "frame", "Metric") == ({} if expected is None else {"temperature": expected})
 
 
 def test_pegasus_engine_is_chosen_in_devkit_mode_without_a_key(monkeypatch):
