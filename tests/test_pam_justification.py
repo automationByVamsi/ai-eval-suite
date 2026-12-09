@@ -3,7 +3,7 @@ import json
 from src.core.results import CaseResult, Result
 from src.reporting.html_report import report_html
 from src.reporting.pam_justification import (pam_justification, pam_justification_html, pam_justification_markdown,
-                                              run_summary)
+                                              run_summary, run_summary_html)
 from tests.test_pam_reference import GOOD, REFERENCE, cond, run
 
 
@@ -40,7 +40,8 @@ def test_fail_names_the_situation_the_outcomes_and_why():
     assert "third party: yes" in first and "funds: yes" in first
     assert "Why: `P4` doesn't check third party, which Athena uses to decide Drop to BAU here." in first
     assert j["summary"].startswith("PAM says Upheld where Athena says Drop to BAU for ")
-    assert any(line.startswith("Made-up condition: `P1` (Drop to BAU) also checks funds") for line in j["not_supported"])
+    assert any(line.startswith("Made-up condition: `P1` (Drop to BAU) also checks funds") for line in j["differences"])
+    assert not any(line.startswith("Made-up condition") for line in j["not_supported"])   # not an SME point
 
 
 def test_html_and_markdown_have_the_three_sections():
@@ -59,7 +60,10 @@ def test_run_summary_counts_cases_and_merges_repeated_sme_points():
     s = run_summary(cases)
     assert s["verdict"] == "❌ The PAM contradicts Athena in 1 of 3 scored cases."
     assert [c.case_id for c, _ in s["failed"]] == ["TC_3"] and [c.case_id for c, _ in s["not_run"]] == ["TC_9"]
-    assert s["sme_points"][0] == ("PAM decides Upheld for funds: yes; Athena doesn't say.", 3)
+    assert s["sme_points"][0] == ("PAM decides Upheld for funds: yes; Athena doesn't say.", ["TC_1", "TC_2", "TC_3"])
+    page = run_summary_html(cases)
+    assert "Fails: contradicts Athena" in page and "Raise with SME" in page
+    assert "TC_1, TC_2, TC_3" in page and "×" not in page and "count before" not in page
 
 
 def test_report_puts_the_summary_first_and_the_verdict_at_the_top_of_the_case():

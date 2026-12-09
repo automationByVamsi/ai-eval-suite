@@ -19,8 +19,9 @@ M01, M02 = "pam_decision_logic_correctness", "pam_reference_agreement"
 PAM_METRICS = (M01, M02)
 OUTCOME_NAMES = {"upheld": "Upheld", "not_upheld": "Not upheld", "drop_to_bau": "Drop to BAU"}
 ACRONYMS = {"cpa": "CPA", "bau": "BAU", "pam": "PAM", "pwal": "PWAL", "atm": "ATM", "id": "ID"}
-SECTIONS = [("contradictions", "❌ Contradicts Athena"),
-            ("not_supported", "⚠️ Not supported by Athena: needs SME confirmation"),
+SECTIONS = [("contradictions", "❌ Contradicts Athena (fails the case)"),
+            ("not_supported", "⚠️ Needs SME confirmation (Athena doesn't say)"),
+            ("differences", "Where the PAM's rules differ from Athena's"),
             ("notes", "Notes")]
 
 
@@ -33,7 +34,9 @@ def pam_justification(results: list) -> dict | None:
     d1 = (by_name[M01].details or {}) if M01 in by_name else {}
     d2 = (m02.details or {}) if m02 else {}
 
-    contradictions, not_supported = _contradictions(d1, d2), _not_supported(d2)
+    contradictions, items = _contradictions(d1, d2), _not_supported(d2)
+    not_supported = [i for i in items if i["sme"]]           # Athena is silent: only an SME can say
+    differences = [i for i in items if not i["sme"]]         # rule-shape differences, already scored above
     statuses = [r.status for r in by_name.values()]
     counts = d2.get("counts") or {}
     decided = sum(counts.get(k, 0) for k in ("agree", "disagree", "pam_missing", "pam_conflict"))
@@ -63,6 +66,7 @@ def pam_justification(results: list) -> dict | None:
     return {"status": status, "headline": headline, "summary": summary,
             "contradictions": [c["text"] for c in contradictions],
             "not_supported": [n["text"] for n in not_supported],
+            "differences": [n["text"] for n in differences],
             "sme_points": [n["short"] for n in not_supported],
             "notes": _notes(d1, d2)}
 
@@ -161,21 +165,23 @@ def _not_supported(d2: dict) -> list[dict]:
             extra = _slots(row["extra_in_pam"])
             items.append(_item(f"Made-up condition: {_code(path)} ({outcome}) also checks {extra}; "
                                f"Athena doesn't ask for this to decide {outcome}.",
-                               f"PAM's {outcome} rule also checks {extra}; Athena doesn't."))
+                               f"PAM's {outcome} rule also checks {extra}; Athena doesn't.", sme=False))
         if row.get("missing_in_pam"):
             missing = _slots(row["missing_in_pam"])
             items.append(_item(f"Dropped condition: {_code(path)} ({outcome}) doesn't check {missing}; "
                                f"Athena requires it for {outcome}.",
-                               f"PAM's {outcome} rule skips {missing}, which Athena requires."))
-    for q in d2.get("pam_added_questions") or []:
-        why = f": {_sentence(q.get('why'))}" if q.get("why") else "."
-        items.append(_item(f"Made-up question: the PAM added {_code(q['key'])}, which is not in the Domain Pack{why}",
-                           f"PAM asks its own question: {slot_words(q['key'])}."))
+                               f"PAM's {outcome} rule skips {missing}, which Athena requires.", sme=False))
+    added = d2.get("pam_added_questions") or []
+    if added:                                                # one point per case, however many questions
+        items.append(_item(" ".join(
+            f"Made-up question: the PAM added {_code(q['key'])}, which is not in the Domain Pack"
+            + (f": {_sentence(q.get('why'))}" if q.get("why") else ".") for q in added),
+            "PAM adds questions not in the Domain Pack: " + ", ".join(slot_words(q["key"]) for q in added) + "."))
     for g in groups.get("pam_gap_question") or []:
         where = _situation(g)
         items.append(_item(f"In {_situations(g['count'])} the outcome depends on a question the PAM added: Athena "
                            f"says {_outcomes(g['athena_outcome'])}, PAM says {_outcomes(g['pam_outcome'])} when "
-                           f"{where}.", f"Outcome for {where} depends on the PAM's own question."))
+                           f"{where}.", f"Outcome for {where} depends on the PAM's own question.", sme=False))
     return items
 
 
@@ -200,8 +206,9 @@ def _notes(d1: dict, d2: dict) -> list[str]:
 
 # --- Wording helpers --------------------------------------------------------------------------------------
 
-def _item(text: str, short: str) -> dict:
-    return {"text": text, "short": short}
+def _item(text: str, short: str, sme: bool = True) -> dict:
+    """One point: full text for the case, short text for the overview; sme=False for rule-shape differences."""
+    return {"text": text, "short": short, "sme": sme}
 
 
 def _situation(g: dict) -> str:
@@ -305,15 +312,15 @@ def run_summary(cases: list) -> dict | None:
         verdict = (PASS, f"✅ The PAM matches Athena in all {len(scored)} scored cases.")
     else:
         verdict = (ERROR, "⚠️ No case could be scored.")
-    points: dict[str, int] = {}
-    for _, j in scored:
+    points: dict[str, list[str]] = {}                        # SME point -> the cases that show it
+    for case, j in scored:
         for point in dict.fromkeys(j["sme_points"]):
-            points[point] = points.get(point, 0) + 1
+            points.setdefault(point, []).append(case.case_id)
     return {
         "status": verdict[0], "verdict": verdict[1],
         "failed": [(c, j["summary"]) for c, j in failed],
         "not_run": [(c, not_run_reason(c)) for c in not_run],
-        "sme_points": sorted(points.items(), key=lambda kv: -kv[1]),
+        "sme_points": sorted(points.items(), key=lambda kv: -len(kv[1])),
         "scored": len(scored), "passed": len(scored) - len(failed),
     }
 
@@ -345,7 +352,7 @@ JUSTIFICATION_CSS = """
 .exec-cols { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
 .exec h4 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-2); margin:6px 0 4px; }
 .exec ul { margin:0 0 0 18px; padding:0; font-size:13px; line-height:1.6; }
-.exec .n { display:inline-block; min-width:22px; font-weight:700; color:#d97706; }
+.exec .cases { color:var(--ink-2); font-size:12px; white-space:nowrap; }
 @media (max-width:900px) { .exec-cols { grid-template-columns:1fr; } }
 """
 
@@ -360,18 +367,19 @@ def run_summary_html(cases: list) -> str:
     sub += f" · {len(s['not_run'])} not scored" if s["not_run"] else ""
     left = []
     if s["failed"]:
-        left.append("<h4>Where the PAM is wrong</h4><ul>" + "".join(
+        left.append("<h4>Fails: contradicts Athena</h4><ul>" + "".join(
             f"<li><b>{ui.esc(c.case_id)}</b> ({ui.esc(c.question)}): {_html(why)}</li>" for c, why in s["failed"])
             + "</ul>")
     if s["not_run"]:
         left.append("<h4>Not scored</h4><ul>" + "".join(
             f"<li><b>{ui.esc(c.case_id)}</b>: {_html(why)}</li>" for c, why in s["not_run"]) + "</ul>")
     if not left:
-        left.append("<h4>Where the PAM is wrong</h4><ul><li>Nowhere: every scored case matches Athena.</li></ul>")
-    right = ("<h4>Needs SME confirmation (not in Athena)</h4><ul>" + "".join(
-        f'<li><span class="n">{n}×</span>{_html(point)}</li>' for point, n in s["sme_points"]) + "</ul>"
-        if s["sme_points"] else "<h4>Needs SME confirmation</h4><ul><li>Nothing: the PAMs only use Athena's rules."
+        left.append("<h4>Fails: contradicts Athena</h4><ul><li>None: every scored case matches Athena.</li></ul>")
+    right = ("<h4>Raise with SME (Athena doesn't say)</h4><ul>" + "".join(
+        f'<li>{_html(point)} <span class="cases">{ui.esc(", ".join(ids))}</span></li>'
+        for point, ids in s["sme_points"]) + "</ul>"
+        if s["sme_points"] else "<h4>Raise with SME</h4><ul><li>Nothing: the PAMs only use Athena's rules."
                                 "</li></ul>")
     return (f'<div class="exec exec-{kind}"><div class="exec-verdict">{ui.esc(s["verdict"])}</div>'
-            f'<div class="exec-sub">{ui.esc(sub)} · the count before each SME point is how many cases show it.</div>'
+            f'<div class="exec-sub">{ui.esc(sub)}</div>'
             f'<div class="exec-cols"><div>{"".join(left)}</div><div>{right}</div></div></div>')
