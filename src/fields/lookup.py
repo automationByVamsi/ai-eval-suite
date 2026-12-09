@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -76,7 +76,7 @@ def _value(folder: Path, name: str, item: str, offline: bool, local: bool) -> An
             raise ValueError(f"{name} returned nothing")
         saved.parent.mkdir(parents=True, exist_ok=True)
         saved.write_text(json.dumps({"id": item, "value": value,
-                                     "saved_at": datetime.now(UTC).isoformat(timespec="seconds")},
+                                     "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")},
                                     indent=2, ensure_ascii=False, default=str) + "\n")
     _values[key] = value
     return value

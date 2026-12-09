@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +43,7 @@ def generate_goldens(agent_name: str, groups: list[str] | None = None, ids: list
     documents = documents_for_generation(settings, groups, ids)
     output = {**default_output(agent), **(settings.get("output") or {})}
     llm = cortex_client.deepeval_llm()
-    started = datetime.now(UTC)
+    started = datetime.now(timezone.utc)
     run = {"id": started.strftime("%Y%m%d_%H%M%S"), "generated_at": started.isoformat(timespec="seconds"),
            "date": started.date().isoformat(), "model": llm.get_model_name()}
     _, filtration_config = _deepeval_configs(settings, llm)
