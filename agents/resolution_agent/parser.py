@@ -40,7 +40,9 @@ def _read_key(trace, key_path, scope):
     return {
         "pam_scenarios": scenarios,
         "pam_reference": reference_rules(key),
-        "pam_answer_key": {"path": str(key_path), "scope": key["scope"], "version": key["key_version"]},
+        # the whole key goes with the case, so the report can publish it for review
+        "pam_answer_key": {"path": str(key_path), "scope": key["scope"], "version": key["key_version"],
+                           "content": key},
     }
 
 

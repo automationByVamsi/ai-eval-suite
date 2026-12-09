@@ -99,17 +99,17 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     else:
         status = PASS if score >= threshold else FAIL
     reason = " ".join(part for part in [
-        f"{counts[AGREE]} of {compared} situations Athena decides get the same outcome from the PAM.",
+        f"{counts[AGREE]} of {compared} situations the answer key decides get the same outcome from the PAM.",
         f"{counts[DISAGREE]} get a different outcome." if counts[DISAGREE] else "",
         f"{counts[PAM_MISSING]} get no PAM outcome." if counts[PAM_MISSING] else "",
         f"{counts[PAM_CONFLICT]} get two conflicting PAM outcomes." if counts[PAM_CONFLICT] else "",
-        f"{counts[PAM_ONLY]} decided by the PAM where Athena is silent." if counts[PAM_ONLY] else "",
+        f"{counts[PAM_ONLY]} decided by the PAM where the answer key is silent." if counts[PAM_ONLY] else "",
         (f"{counts[PAM_GAP_QUESTION]} depend on a question the PAM added (not scored)."
          if counts[PAM_GAP_QUESTION] else ""),
-        f"{unexpressed} Athena condition(s) the Domain Pack can't ask." if unexpressed else "",
+        f"{unexpressed} answer-key condition(s) the Domain Pack can't ask." if unexpressed else "",
     ] if part)
     if coverage < MIN_COVERAGE:
-        reason = (f"Not scored: the Athena rules cover only {total - no_rule} of {total} input combinations "
+        reason = (f"Not scored: the answer key covers only {total - no_rule} of {total} input combinations "
                   f"(needs {MIN_COVERAGE:.0%}). The answer key is incomplete. " + reason)
     return status, score, reason, {
         "combinations": total,

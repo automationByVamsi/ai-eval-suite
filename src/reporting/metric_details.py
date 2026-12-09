@@ -19,8 +19,8 @@ RESULT_TEXT = {"non_evaluable": "not scored", "athena_undecided": "undecided by 
 BUCKETS = [("agree", "Agree", "good-soft"), ("disagree", "Different outcome", "bad-soft"),
            ("pam_missing", "No PAM path", "bad-soft"), ("pam_conflict", "Conflicting PAM paths", "bad-soft"),
            ("pam_gap_question", "Depends on a question the PAM added", "warn-soft"),
-           ("pam_only", "PAM decides, Athena silent", "warn-soft"),
-           ("reference_conflict", "Athena rules overlap", "warn-soft"), ("both_undecided", "Both undecided", "plain")]
+           ("pam_only", "PAM decides, answer key silent", "warn-soft"),
+           ("reference_conflict", "Answer-key rules overlap", "warn-soft"), ("both_undecided", "Both undecided", "plain")]
 
 
 def metric_details_html(result: Any) -> str:
@@ -37,7 +37,7 @@ def _scenarios(result: Any, d: dict) -> str:
     chips = "".join(ui.chip(text, kind) for text, kind in [
         (f"{d.get('passed', 0)} passed", "good-soft"), (f"{d.get('failed', 0)} failed", "bad-soft"),
         (f"{d.get('non_evaluable', 0)} not scored", "warn-soft"),
-        (f"{d.get('athena_undecided', 0)} undecided by Athena", "plain"),
+        (f"{d.get('athena_undecided', 0)} undecided by the answer key", "plain"),
         (f"{d.get('pam_question', 0)} depend on PAM's own question", "plain"),
         (f"{d.get('scored_with_assumptions', 0)} with assumptions", "plain")] if not text.startswith("0 "))
     rows = "".join(
@@ -51,15 +51,15 @@ def _scenarios(result: Any, d: dict) -> str:
         for r in d["scenarios"])
     return (f'<div class="md-block"><div class="card-label">Step 3 · Scenario check: example complaints we wrote from Athena'
             f'<span class="count">{chips}</span></div><div class="caption">Each scenario is a complaint we made up '
-            'from the Athena page, with the outcome Athena gives it. We ran it through the PAM and compared.</div>'
+            'from the Athena page, with the outcome our answer key gives it. We ran it through the PAM and compared.</div>'
             '<div class="grid-wrap scroll-lg"><table class="grid"><tr><th>Scenario</th><th>Answers we gave</th>'
-            f'<th>Athena says</th><th>PAM says</th><th>Result</th></tr>{rows}</table></div></div>')
+            f'<th>Answer key says</th><th>PAM says</th><th>Result</th></tr>{rows}</table></div></div>')
 
 
 def _verdict_text(row: dict) -> str:
     athena, pam = outcome_names(row.get("expected_outcome"), "—"), outcome_names(row.get("actual_outcome"), "—")
     return {"pass": f"✓ Both say {athena}", "fail": f"✗ Different: {pam} vs {athena}",
-            "athena_undecided": "Not a test: Athena undecided",
+            "athena_undecided": "Not a test: answer key undecided",
             "pam_question": "Not a test: depends on the PAM's own question"}.get(row["status"], "Not scored")
 
 
@@ -89,11 +89,11 @@ def pam_setup_html(results: list) -> str:
             + "".join(f'<div class="caption">+ assumes: {ui.esc(t)}</div>' for t in r.get("unexpressed") or [])
             + f'</td>{_cells(r.get("when"), columns)}<td class="nowrap"><b>{ui.esc(_rule_outcome(r))}</b></td></tr>'
             for r in rules)
-        parts.append('<div class="card-label" style="margin-top:16px">Step 2 · What Athena says (our answer key)'
+        parts.append('<div class="card-label" style="margin-top:16px">Step 2 · Our answer key (drafted from Athena)'
                      '</div><div class="caption">Written from the Athena page without seeing the PAM. Same columns '
                      'as Step 1, so rows can be compared directly. “Assumes” = a condition the Domain Pack '
                      'can\'t ask.</div><div class="grid-wrap"><table class="grid dt">'
-                     f'<tr><th>Athena rule</th>{head}<th>Outcome</th></tr>{rows}</table></div>')
+                     f'<tr><th>Answer-key rule</th>{head}<th>Outcome</th></tr>{rows}</table></div>')
     return '<div class="md-block">' + "".join(parts) + "</div>"
 
 
@@ -116,14 +116,14 @@ def _chip(condition: dict) -> str:
 
 
 def _rule_outcome(rule: dict) -> str:
-    return "Athena doesn't say" if rule.get("undecided") else outcome_names(rule.get("outcome"))
+    return "Answer key doesn't decide" if rule.get("undecided") else outcome_names(rule.get("outcome"))
 
 
 def _sweep(d: dict) -> str:
     counts = d.get("counts") or {}
     coverage = d.get("reference_coverage")
     chips = (ui.chip(f"{d.get('combinations', 0)} combinations", "accent")
-             + (ui.chip(f"Athena coverage {coverage:.0%}", "good-soft" if coverage >= 0.95 else "warn-soft")
+             + (ui.chip(f"Answer-key coverage {coverage:.0%}", "good-soft" if coverage >= 0.95 else "warn-soft")
                 if isinstance(coverage, (int, float)) else ""))
     tiles = "".join(f'<span class="tile">{ui.chip(str(counts.get(key, 0)), kind)}<span>{ui.esc(name)}</span></span>'
                     for key, name, kind in BUCKETS if counts.get(key) or key == "agree")
@@ -138,10 +138,10 @@ def _sweep(d: dict) -> str:
         f'<td>{_list(r.get("unexpressed"), "muted")}</td></tr>'
         for r in d.get("condition_comparison") or [])
     if rows:
-        parts.append('<div class="sub-title">Each Athena rule vs the PAM path that gives the same outcome</div>'
+        parts.append('<div class="sub-title">Each answer-key rule vs the PAM path that gives the same outcome</div>'
                      '<div class="grid-wrap">'
-                     '<table class="grid"><tr><th>Athena rule</th><th>Outcome</th><th>Closest PAM path</th>'
-                     "<th>Athena checks this, PAM doesn't</th><th>PAM checks this, Athena doesn't</th>"
+                     '<table class="grid"><tr><th>Answer-key rule</th><th>Outcome</th><th>Closest PAM path</th>'
+                     "<th>Answer key checks this, PAM doesn't</th><th>PAM checks this, answer key doesn't</th>"
                      "<th>Athena condition with no Domain Pack question</th></tr>"
                      f'{rows}</table></div>')
     if added := d.get("pam_added_questions"):
@@ -149,11 +149,11 @@ def _sweep(d: dict) -> str:
             f'<div class="caption"><span class="mono">{ui.esc(q["key"])}</span> ({ui.esc(q.get("value_type") or "?")})'
             f' — {ui.esc(q.get("why") or "")}</div>' for q in added))
     if unconfirmed := d.get("pam_paths_not_confirmed"):
-        parts.append(f'<div class="caption">PAM paths that never match an Athena decision: '
+        parts.append(f'<div class="caption">PAM paths that never match an answer-key decision: '
                      f'<span class="mono">{ui.esc(", ".join(unconfirmed))}</span></div>')
     if skipped := d.get("skipped_rules"):
-        parts.append('<div class="caption">Athena rules left out (no usable outcome or condition): '
-                     + ui.esc("; ".join(f"{r['id']}: {r.get('reason') or 'Athena leaves it undecided'}" for r in skipped)) + "</div>")
+        parts.append('<div class="caption">Answer-key rules left out (no usable outcome or condition): '
+                     + ui.esc("; ".join(f"{r['id']}: {r.get('reason') or 'the answer key leaves it undecided'}" for r in skipped)) + "</div>")
 
     parts.append(_combinations(d))
     return '<div class="md-block">' + "".join(parts) + "</div>"
@@ -182,7 +182,7 @@ COMBINATION_RESULT = {"agree": ("✓ Match", "good-soft"), "disagree": ("✗ Dif
                       "pam_missing": ("✗ No PAM outcome", "bad-soft"), "pam_conflict": ("✗ Two PAM outcomes", "bad-soft"),
                       "pam_only": ("⚠ Only the PAM decides", "warn-soft"),
                       "pam_gap_question": ("⚠ Depends on PAM's own question", "warn-soft"),
-                      "reference_conflict": ("⚠ Athena rules overlap", "warn-soft"),
+                      "reference_conflict": ("⚠ Answer-key rules overlap", "warn-soft"),
                       "both_undecided": ("– Neither decides", "plain")}
 
 
@@ -206,7 +206,7 @@ def _combinations(d: dict) -> str:
 
     numbered = list(enumerate(rows, 1))
     flagged = [r for r in numbered if r[1][4] not in ("agree", "both_undecided")]
-    table_head = f'<tr><th>#</th><th>Result</th><th>Athena says</th><th>PAM says</th>{head}</tr>'
+    table_head = f'<tr><th>#</th><th>Result</th><th>Answer key says</th><th>PAM says</th>{head}</tr>'
     out = ""
     if flagged:
         out += (f'<details open class="combo"><summary>{len(flagged)} combinations to look at</summary>'

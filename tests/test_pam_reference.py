@@ -216,7 +216,7 @@ def test_case_athena_leaves_undecided_is_not_a_test(trace, reply):  # noqa: F811
     scenarios, (status, score, reason, details) = _scored(trace, key)
     assert scenarios[1]["validation_status"] == "athena_undecided"
     assert (status, score, details["planned"], details["athena_undecided"]) == ("pass", 1.0, 1, 1)
-    assert "leaves undecided" in reason
+    assert "leaves them undecided" in reason
 
 
 def test_condition_without_predicate_is_scored_as_an_assumption(trace, reply):  # noqa: F811

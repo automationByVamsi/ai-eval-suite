@@ -30,7 +30,7 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     if not isinstance(pam, dict) or not isinstance(pam.get("decision_paths"), list):
         return ERROR, None, "Missing or malformed PAM decision_paths.", {}
     if not isinstance(scenarios, list) or not scenarios:
-        return ERROR, None, "No Athena scenarios configured for this case.", {}
+        return ERROR, None, "No answer-key scenarios configured for this case.", {}
 
     definitions = predicate_definitions(pam, values.get("contexts"))
     rows = []
@@ -62,14 +62,14 @@ def evaluate(values: dict[str, Any], threshold: float) -> tuple[str, float | Non
     else:
         status = PASS if score >= threshold else FAIL
 
-    reason = f"{passed} of {planned} Athena scenarios give the right outcome."
+    reason = f"{passed} of {planned} answer-key scenarios give the right outcome."
     if failed:
         reason += f" {failed} give a different outcome" + (f" ({critical_failures} critical)." if critical_failures
                                                            else ".")
     if non_evaluable:
         reason += f" {non_evaluable} could not be checked."
     if undecided:
-        reason += f" {undecided} not scored: Athena leaves undecided."
+        reason += f" {undecided} not scored: the answer key leaves them undecided."
     if pam_question:
         reason += (f" {pam_question} not scored: they depend on a question the PAM added for a condition the "
                    "Domain Pack can't ask (the all-combinations check compares them).")
@@ -118,11 +118,11 @@ def _evaluate_scenario(paths: list, scenario: dict, definitions: dict | None = N
         "unresolved_paths": [],
     }
     if scenario.get("validation_status") == "athena_undecided":
-        return _verdict(row, "athena_undecided", "Athena leaves this case undecided, so it is not a test.")
+        return _verdict(row, "athena_undecided", "The answer key leaves this case undecided, so it is not a test.")
     if scenario.get("validation_status") in {"unscorable", "unmappable", "ambiguous", "rejected", "unverified"}:
         return _verdict(row, "non_evaluable", " ".join(scenario.get("gaps") or ["No scorable Athena outcome."]))
     if scenario.get("validation_status") not in ("approved", "llm_validated"):
-        return _verdict(row, "non_evaluable", "Athena rule is pending independent approval.")
+        return _verdict(row, "non_evaluable", "Answer-key rule is pending independent approval.")
     if (
         not all(isinstance(row[key], str) and row[key].strip() for key in ("athena_doc_id", "athena_section"))
         or not isinstance(expected, str) or expected not in OUTCOMES
@@ -168,11 +168,11 @@ def _evaluate_scenario(paths: list, scenario: dict, definitions: dict | None = N
         return _verdict(row, "fail", "No applicable decision path.", "missing_applicable_path")
     row["actual_outcome"] = outcomes[0]
     if outcomes[0] != expected:
-        return _verdict(row, "fail", "Applicable outcome differs from Athena expectation.")
+        return _verdict(row, "fail", "Applicable outcome differs from the answer key.")
     if row["assumptions"]:
-        return _verdict(row, "pass", "Applicable outcome matches Athena expectation, assuming: "
+        return _verdict(row, "pass", "Applicable outcome matches the answer key, assuming: "
                         + "; ".join(row["assumptions"]) + " (no Domain Pack predicate).")
-    return _verdict(row, "pass", "Applicable outcome matches Athena expectation.")
+    return _verdict(row, "pass", "Applicable outcome matches the answer key.")
 
 
 def _check_boolean_completions(paths: list, scenario: dict, row: dict, definitions: dict | None) -> dict | None:
@@ -229,7 +229,7 @@ def _check_boolean_completions(paths: list, scenario: dict, row: dict, definitio
     correct = outcome == row["expected_outcome"]
     comparison = "matches" if correct else "differs from"
     return _verdict(row, "pass" if correct else "fail",
-                    f"All {2 ** len(keys)} Boolean completions produce {outcome}, which {comparison} Athena expectation.")
+                    f"All {2 ** len(keys)} Boolean completions produce {outcome}, which {comparison} the answer key.")
 
 
 def _verdict(row: dict, status: str, reason: str, diagnostic: str = "") -> dict:

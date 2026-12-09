@@ -252,6 +252,7 @@ def _readers(ctx: SuiteContext, lookup_errors: list[str]) -> str:
 
 
 DETAIL_TEXT_LIMIT = 4000
+KEEP_WHOLE = {"pam_answer_key"}      # saved uncut: the report publishes the full answer key
 
 
 def _for_display(fields: dict[str, Any]) -> dict[str, Any]:
@@ -266,7 +267,7 @@ def _for_display(fields: dict[str, Any]) -> dict[str, Any]:
         return value
 
     skip = {"question", "answer", "expected_answer"}
-    return {k: cut(v) for k, v in fields.items() if k not in skip}
+    return {k: v if k in KEEP_WHOLE else cut(v) for k, v in fields.items() if k not in skip}
 
 
 def _message(agent: Agent, case: dict[str, Any]) -> str:
