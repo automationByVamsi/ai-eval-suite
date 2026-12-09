@@ -27,7 +27,8 @@ from src.reporting.dashboard_style import CSS, DARK, LIGHT
 from src.reporting.json_view import JSON_CSS, JSON_JS, json_block, parse_json
 from src.reporting.metric_details import DETAILS_CSS, metric_details_html, pam_setup_html
 from src.reporting.pam_justification import (JUSTIFICATION_CSS, not_run_reason, pam_justification,
-                                              answer_key_html, pam_justification_html, run_summary_html)
+                                              answer_key_html, pam_justification_html, plan_key_html,
+                                              run_summary_html)
 from src.reporting.summary import summarise, time_split
 
 STATUS_KIND = {PASS: "good", FAIL: "bad", ERROR: "warn", SKIP: "muted"}
@@ -256,6 +257,8 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
     else:
         body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
     body += "".join(_card(block) for block in (metric_details_html(r) for r in judges) if block)
+    if plan_key := plan_key_html((case.details or {}).get("pam_plan_key")):
+        body += _card(plan_key)
     body += _debug_tabs(case, index)
     return (f'<details class="case" data-status="{case.status}" data-text="{ui.esc(search)}">'
             f'<summary>{summary}</summary><div class="case-body">{body}</div></details>')

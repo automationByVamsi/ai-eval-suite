@@ -252,7 +252,7 @@ def _readers(ctx: SuiteContext, lookup_errors: list[str]) -> str:
 
 
 DETAIL_TEXT_LIMIT = 4000
-KEEP_WHOLE = {"pam_answer_key"}      # saved uncut: the report publishes the full answer key
+KEEP_WHOLE = {"pam_answer_key", "pam_plan_key"}      # saved uncut: the report publishes the full answer key
 
 
 def _for_display(fields: dict[str, Any]) -> dict[str, Any]:

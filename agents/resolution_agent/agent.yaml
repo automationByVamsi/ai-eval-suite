@@ -32,6 +32,11 @@ metrics:
     answer: procedure_application_model
     expected_answer: pam_reference
     contexts: pam_domain_predicates
+  pam_plan_actions:
+    threshold: 1.0
+    answer: procedure_application_model
+    expected_answer: pam_plan_key
+    contexts: pam_domain_predicates
 
 # REPS > 1: a case is consistent when M01 and M02 pass in every run. The retrieved pages
 # are reported but do not decide consistency: each run is scored against a key for its own pages.
@@ -47,7 +52,12 @@ suites:
     traces: pam
   pam_full:
     testdata: testdata/pam
-    metrics: [pam_decision_logic_correctness, pam_reference_agreement]
+    metrics: [pam_decision_logic_correctness, pam_reference_agreement, pam_plan_actions]
+    checks: none
+    traces: pam
+  pam_plan:
+    testdata: testdata/pam
+    metrics: [pam_plan_actions]
     checks: none
     traces: pam
   sanity:

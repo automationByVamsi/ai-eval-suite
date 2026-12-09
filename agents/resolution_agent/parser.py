@@ -11,8 +11,10 @@ from src.utils.adk_trace import state
 from agents.resolution_agent.pam_answer_key import (
     StaleAnswerKey, cache_files, reference_rules, reviewed_scenarios, write_draft,
 )
+from agents.resolution_agent.pam_plan_key import plan_key_for_run
 
 PAM_METRICS = {"pam_decision_logic_correctness", "pam_reference_agreement"}
+PLAN_METRIC = "pam_plan_actions"
 
 
 def parse(trace, case):
@@ -47,6 +49,20 @@ def _read_key(trace, key_path, scope):
 
 
 def parse_for_run(trace, case, *, metrics, draft_missing):
+    if PLAN_METRIC not in metrics:
+        return _decision_fields(trace, case, metrics=metrics, draft_missing=draft_missing)
+    if error := trace.get("pipeline_error"):
+        pam = state(trace, "procedure_application_model")
+        if not isinstance(pam, dict) or not pam.get("plan_branches"):
+            raise ConfigError(error)
+    fields = (_decision_fields(trace, case, metrics=metrics, draft_missing=draft_missing)
+              if PAM_METRICS & set(metrics) else {})
+    scope = case.get("expected", {}).get("pam_scope") or _anchor_scope(trace)
+    fields["pam_plan_key"] = plan_key_for_run(trace, scope, paths.OUTPUTS_DIR / "pam-keys", draft_missing=draft_missing)
+    return fields
+
+
+def _decision_fields(trace, case, *, metrics, draft_missing):
     if not PAM_METRICS & set(metrics):
         return parse(trace, case)
 
@@ -54,7 +70,7 @@ def parse_for_run(trace, case, *, metrics, draft_missing):
     if error := trace.get("pipeline_error"):
         pam = state(trace, "procedure_application_model")
         decision_paths = pam.get("decision_paths") if isinstance(pam, dict) else None
-        if not set(metrics) <= PAM_METRICS or not isinstance(decision_paths, list) or not decision_paths:
+        if not set(metrics) <= PAM_METRICS | {PLAN_METRIC} or not isinstance(decision_paths, list) or not decision_paths:
             raise ConfigError(error)
         warning = {"pam_trace_warning": error}
 

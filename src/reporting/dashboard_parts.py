@@ -129,7 +129,8 @@ def first_issue(case: CaseResult) -> str:
 
 
 LABELS = {"pam_decision_logic_correctness": "Scenario check (Athena's example complaints)",
-          "pam_reference_agreement": "All-combinations check (every possible set of answers)"}
+          "pam_reference_agreement": "All-combinations check (every possible set of answers)",
+          "pam_plan_actions": "Plan check (actions for Not upheld)"}
 
 
 def label(name: str) -> str:

@@ -155,13 +155,14 @@ def test_sanity_style_case_drafts_and_scores_without_pam_fields(trace, reply, tm
     case = {"test_case_id": "TC_001", "input": {"complaint_reference": "fixture"}}
     monkeypatch.setattr("src.runners.suite_runner.load_cases", lambda *_: [case])
 
-    run = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True)
+    decision = ["pam_decision_logic_correctness", "pam_reference_agreement"]
+    run = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True, metrics=decision)
     results = {result.name: result.status for result in run.cases[0].results}
     assert results == {"pam_decision_logic_correctness": "pass", "pam_reference_agreement": "pass"}
     assert run.cases[0].details["pam_answer_key"]["scope"] == "athena-101"
     assert len(calls) == 2
 
-    again = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True)
+    again = run_suite("resolution_agent", "pam_full", offline=True, draft_missing=True, metrics=decision)
     assert again.cases[0].status == "pass" and len(calls) == 2          # the cached key is reused
 
 

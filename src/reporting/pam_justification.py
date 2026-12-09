@@ -331,12 +331,16 @@ def run_summary(cases: list) -> dict | None:
 
 def _key_links(cases: list) -> str:
     """A download link per distinct answer key the run used, for the overview."""
-    keys = {}
+    links = {}
     for case in cases:
-        field = (getattr(case, "details", None) or {}).get("pam_answer_key")
-        if isinstance(field, dict) and isinstance(field.get("content"), dict):
-            keys.setdefault((field.get("scope"), field.get("version")), field)
-    return "".join(f" · {answer_key_link(field)}" for field in keys.values())
+        details = getattr(case, "details", None) or {}
+        for name, label, prefix in (("pam_answer_key", "Download the answer key (JSON)", "answer-key"),
+                                    ("pam_plan_key", "Download the plan answer key (JSON)", "plan-key")):
+            field = details.get(name)
+            if isinstance(field, dict) and isinstance(field.get("content"), dict):
+                links.setdefault((name, field.get("scope"), field.get("version")),
+                                 answer_key_link(field, label, prefix))
+    return "".join(f" · {link}" for link in links.values())
 
 
 def not_run_reason(case: Any) -> str:
@@ -402,15 +406,30 @@ def run_summary_html(cases: list) -> str:
 
 # --- The answer key itself, published so reviewers can check what the PAM was compared with ---------------
 
-def answer_key_link(field: Any) -> str:
+def answer_key_link(field: Any, label: str = "Download the answer key (JSON)", prefix: str = "answer-key") -> str:
     """A download link for the answer key a case used (field = the case's `pam_answer_key`), or ""."""
     key = field.get("content") if isinstance(field, dict) else None
     if not isinstance(key, dict):
         return ""
     data = base64.b64encode(json.dumps(key, indent=2, ensure_ascii=False).encode("utf-8")).decode("ascii")
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"answer-key-{field.get('scope') or 'pam'}-v{field.get('version')}")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{prefix}-{field.get('scope') or 'pam'}-v{field.get('version')}")
     return (f'<a class="key-link" download="{ui.esc(name)}.json" href="data:application/json;base64,{data}">'
-            f'Download the answer key (JSON)</a>')
+            f'{ui.esc(label)}</a>')
+
+
+def plan_key_html(field: Any) -> str:
+    """The plan answer key (what Athena requires per outcome) a case's plan check used."""
+    key = field.get("content") if isinstance(field, dict) else None
+    if not isinstance(key, dict):
+        return ""
+    about = " · ".join(p for p in (f"scope {field.get('scope')}", f"version {field.get('version')}",
+                                   f"drafted by {key['model']}" if key.get("model") else "") if p)
+    return ('<div class="card-label">The plan answer key (JSON)</div>'
+            '<div class="caption">What Athena requires a handler to do for each outcome. An LLM drafted it from the '
+            'Athena pages and Python checked its quotes; it is not SME-approved. '
+            f'{ui.esc(about)}.</div><div class="caption">'
+            f'{answer_key_link(field, "Download the plan answer key (JSON)", "plan-key")}</div>'
+            '<details><summary>Show the plan answer key</summary>' + json_block(key, open_levels=1) + '</details>')
 
 
 def answer_key_html(field: Any) -> str:

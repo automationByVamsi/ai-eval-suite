@@ -30,7 +30,64 @@ def metric_details_html(result: Any) -> str:
         return _scenarios(result, details)
     if isinstance(details.get("counts"), dict) and "condition_comparison" in details:
         return _sweep(details)
+    if isinstance(details.get("obligations"), list):
+        return _plan(details)
     return ""
+
+
+PLAN_STATUS = {"match": ("✓ Planned", "good-soft"), "missing": ("✗ Not planned", "bad-soft"),
+               "condition_missing": ("✗ Missing a trigger", "bad-soft"),
+               "only_sometimes": ("✗ Only under a condition", "bad-soft"),
+               "partial": ("Partly planned (consider)", "warn-soft"), "not_checkable": ("Not checkable", "plain")}
+
+
+def _plan(d: dict) -> str:
+    """Plan check: each action the answer key requires for Not upheld, and what the PAM plans."""
+    c = d.get("counts") or {}
+    chips = "".join(ui.chip(t, k) for t, k in [
+        (f"{c.get('matched', 0)} of {c.get('required', 0)} planned", "good-soft" if not c.get("failed") else "bad-soft"),
+        (f"{c.get('wrong_outcome', 0)} for the wrong outcome", "bad-soft"),
+        (f"{c.get('extra', 0)} extra (SME)", "warn-soft"), (f"{c.get('not_checkable', 0)} not checkable", "plain")]
+        if not t.startswith("0 "))
+    rows = "".join(
+        f'<tr><td><b>{ui.esc(str(r.get("action_type") or "—").replace("_", " "))}</b>'
+        f'{_small(r.get("description"))}</td>'
+        f'<td>{ui.esc(r.get("strength") or "")}</td>'
+        f'<td>{ui.esc(" or ".join(_when(w) for w in r.get("when") or []) or "always")}</td>'
+        f'<td>{_small(", ".join(r.get("pam_branches") or []) or "—", mono=True)}</td>'
+        f'<td>{ui.chip(*PLAN_STATUS.get(r["status"], (r["status"], "plain")))}{_small(r.get("detail"))}</td>'
+        f'<td>{_small(_quote(r))}</td></tr>' for r in d["obligations"])
+    parts = [f'<div class="md-block"><div class="card-label">Plan check · actions for Not upheld<span class="count">'
+             f'{chips}</span></div><div class="caption">Each row is an action our plan answer key says Athena requires '
+             'for a Not upheld outcome. We look for the same action type in the PAM\'s plan branches that apply to Not '
+             'upheld, and check it fires under the same conditions. Plain code, no LLM.</div>'
+             '<div class="grid-wrap"><table class="grid"><tr><th>Action</th><th>Athena says</th><th>When</th>'
+             f'<th>PAM branch</th><th>Result</th><th>Athena quote</th></tr>{rows}</table></div>']
+    for key, title in (("wrong_outcome", "Planned for Not upheld, but the answer key gives it only for another "
+                                         "outcome (fails)"),
+                       ("extra", "Planned for Not upheld, but the answer key doesn't mention it (for SME review)")):
+        if d.get(key):
+            parts.append(f'<div class="sub-title">{ui.esc(title)}</div><ul class="pj-list">' + "".join(
+                f'<li><span class="mono">{ui.esc(a["type"])}</span> in <span class="mono">{ui.esc(a["branch_id"])}'
+                f'</span> (when {ui.esc(a["when"])})</li>' for a in d[key]) + "</ul>")
+    if d.get("branches"):
+        rows = "".join(f'<tr><td class="mono">{ui.esc(b.get("branch_id"))}</td>'
+                       f'<td>{ui.esc(", ".join(outcome_names(o) for o in b.get("applies_to_outcomes") or []) or "any")}'
+                       f'</td><td>{ui.esc(b.get("when"))}</td><td>{ui.esc(", ".join(b.get("actions") or []))}</td></tr>'
+                       for b in d["branches"])
+        parts.append('<div class="sub-title">The PAM\'s plan branches</div><div class="grid-wrap"><table class="grid">'
+                     f'<tr><th>Branch</th><th>Outcomes</th><th>When</th><th>Actions</th></tr>{rows}</table></div>')
+    parts += [f'<div class="caption">{ui.esc(n)}</div>' for n in d.get("notes") or []]
+    return "".join(parts) + "</div>"
+
+
+def _when(condition: dict) -> str:
+    return f'{slot_words(condition.get("slot_id"))}: {"/".join(value_words(v) for v in condition.get("values") or [])}'
+
+
+def _quote(row: dict) -> str:
+    sources = row.get("sources") or []
+    return f'“{sources[0].get("passage")}” ({sources[0].get("section")})' if sources else ""
 
 
 def _scenarios(result: Any, d: dict) -> str:

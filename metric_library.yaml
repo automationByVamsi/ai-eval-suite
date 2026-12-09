@@ -21,6 +21,11 @@ pam_reference_agreement:
   needs: [answer, expected_answer, contexts]
   deterministic: agents.resolution_agent.pam_reference.evaluate
 
+pam_plan_actions:
+  description: "Checks that the PAM's plan for a Not upheld outcome includes every action the answer key requires (e.g. apologise, explain the outcome, consider PWAL, vulnerability signposting), under the right conditions, and no actions meant only for Upheld. Pass = all required actions planned and none misplaced."
+  needs: [answer, expected_answer, contexts]
+  deterministic: agents.resolution_agent.pam_plan_metric.evaluate
+
 relevance:
   description: "Does the answer address the question that was asked?"
   needs: [question, answer]
