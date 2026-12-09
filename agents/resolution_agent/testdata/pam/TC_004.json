@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_004",
+  "description": "NC10012532: N05 CPA block confirmed: wording likely pulls in the CPA page; exercises the CPA route",
+  "input": {
+    "complaint_reference": "NC10012532"
+  }
+}

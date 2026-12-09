@@ -1,23 +1,7 @@
 {
   "test_case_id": "TC_001",
-  "description": "M01 — PAM Decision Logic Correctness",
+  "description": "NC10012510: P01 baseline: clean first-party Not upheld (Lloyds, amount only)",
   "input": {
-    "complaint_reference": "NC10012202"
-  },
-  "expected": {
-    "pam_scope": "debit-card-insufficient-funds",
-    "pam_issue": "Treatment of an escalated debit card decline involving insufficient funds",
-    "pam_scenarios": [
-      {
-        "id": "S01",
-        "description": "Illustrative third-party complaint scenario pending Athena validation",
-        "athena_doc_id": null,
-        "athena_section": null,
-        "validation_status": "pending",
-        "critical": true,
-        "predicates": {"third_party_complaint": true},
-        "expected_outcome": "drop_to_bau"
-      }
-    ]
+    "complaint_reference": "NC10012510"
   }
 }

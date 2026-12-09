@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_003",
+  "description": "NC10012204: Two declines: known PAM instability (one run added its own bank_error_identified question with overlapping paths)",
+  "input": {
+    "complaint_reference": "NC10012204"
+  }
+}

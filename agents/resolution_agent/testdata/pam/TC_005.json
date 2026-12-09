@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_005",
+  "description": "NC10012530: N03 decline plus service complaint: may retrieve a service-complaint procedure, where the known defect sits",
+  "input": {
+    "complaint_reference": "NC10012530"
+  }
+}

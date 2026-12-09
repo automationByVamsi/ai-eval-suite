@@ -108,7 +108,7 @@ def test_scenario_values_must_match_pack(trace, reply):
 
 def test_reviewed_key_runs_in_existing_offline_suite(trace, reply, tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
-    saved = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    saved = tmp_path / "traces" / "resolution_agent" / "pam" / "TC_001.json"
     saved.parent.mkdir(parents=True)
     saved.write_text(json.dumps(trace))
     key_path = tmp_path / "reviewed.json"
@@ -146,7 +146,7 @@ def test_automatic_draft_review_and_reuse(trace, reply, tmp_path, monkeypatch):
     monkeypatch.setattr("src.clients.cortex_client.deepeval_llm", lambda: model)
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
     for case_id in ("TC_001", "TC_002"):
-        saved = tmp_path / "traces" / "resolution_agent" / "sanity" / f"{case_id}.json"
+        saved = tmp_path / "traces" / "resolution_agent" / "pam" / f"{case_id}.json"
         saved.parent.mkdir(parents=True, exist_ok=True)
         saved.write_text(json.dumps(trace))
     cases = [

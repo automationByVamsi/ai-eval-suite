@@ -41,15 +41,15 @@ consistency:
 
 suites:
   pam:
-    testdata: testdata/sanity
+    testdata: testdata/pam
     metrics: [pam_decision_logic_correctness]
     checks: none
-    traces: sanity
+    traces: pam
   pam_full:
-    testdata: testdata/sanity
+    testdata: testdata/pam
     metrics: [pam_decision_logic_correctness, pam_reference_agreement]
     checks: none
-    traces: sanity
+    traces: pam
   sanity:
     metrics: []
     checks: none

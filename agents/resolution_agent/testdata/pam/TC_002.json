@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_002",
+  "description": "NC10012207: Sufficient funds, CPA status unknown: known PAM defect (Upheld instead of Drop to BAU for service complaints with enough funds)",
+  "input": {
+    "complaint_reference": "NC10012207"
+  }
+}

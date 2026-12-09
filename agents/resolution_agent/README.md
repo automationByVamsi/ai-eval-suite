@@ -63,8 +63,9 @@ make dashboard
 ```
 
 The metric uses the standalone trace's `state.procedure_application_model`. The
-`pam` suite reads the answer key in `testdata/pam/` and reuses the saved `sanity` traces.
-The bundled TC_001 example uses the automated answer-key workflow below.
+`pam` and `pam_full` suites read the 6 release cases in `testdata/pam/` (each needs only
+`input.complaint_reference`; the answer key is drafted automatically, see below) and replay
+traces saved under `outputs/traces/resolution_agent/pam/` when run with `OFFLINE=1`.
 
 Enter each rule under `expected.pam_scenarios` with a unique `id`, a boolean `critical`,
 and `predicates` keyed by the corresponding PAM slot. An optional `predicate_mappings`

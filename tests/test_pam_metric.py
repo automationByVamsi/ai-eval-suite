@@ -81,7 +81,7 @@ def test_missing_or_malformed_pam(pam):
 @pytest.mark.parametrize("pipeline_error", [None, "Resolution Agent returned an error in resolution_agent_result"])
 def test_offline_suite_uses_standalone_pam_without_llm(tmp_path, monkeypatch, pipeline_error):
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
-    trace = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    trace = tmp_path / "traces" / "resolution_agent" / "pam" / "TC_001.json"
     trace.parent.mkdir(parents=True)
     def event(decision):
         return {"actions": {"stateDelta": {"procedure_application_model": {"decision_paths": [decision]}}}}

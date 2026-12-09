@@ -116,7 +116,7 @@ def test_full_pam_suite_runs_both_metrics_offline(trace, reply, tmp_path, monkey
     from src.runners.suite_runner import run_suite
 
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
-    saved = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    saved = tmp_path / "traces" / "resolution_agent" / "pam" / "TC_001.json"
     saved.parent.mkdir(parents=True)
     saved.write_text(json.dumps(trace))
     key = draft(trace, "debit", lambda _: json.dumps(reply))
@@ -149,7 +149,7 @@ def test_sanity_style_case_drafts_and_scores_without_pam_fields(trace, reply, tm
 
     monkeypatch.setattr("src.clients.cortex_client.deepeval_llm", CorteX)
     monkeypatch.setattr(paths, "OUTPUTS_DIR", tmp_path)
-    saved = tmp_path / "traces" / "resolution_agent" / "sanity" / "TC_001.json"
+    saved = tmp_path / "traces" / "resolution_agent" / "pam" / "TC_001.json"
     saved.parent.mkdir(parents=True)
     saved.write_text(json.dumps(trace))
     case = {"test_case_id": "TC_001", "input": {"complaint_reference": "fixture"}}
