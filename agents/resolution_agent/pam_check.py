@@ -3,8 +3,8 @@
 pam_rules:   each of the key's rules is run through the PAM's decision paths as a complaint (the normal
              in-scope answers plus the rule's own). Pass = every checkable rule gets the right outcome:
              two outcomes or none is a fail.
-pam_actions: the PAM's plan for Not upheld has the actions the key requires (always, when triggered and
-             consider), and none of the Upheld-only ones.
+pam_actions: the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the key requires
+             (always, when triggered and consider), and none the page doesn't allow for that outcome.
 
 A question the PAM made up (not a Domain Pack one, e.g. bank_error_identified) is answered "no", which is the
 normal case, and listed as an assumption.
@@ -161,33 +161,64 @@ def actions(values: dict[str, Any], threshold: float) -> tuple[str, float | None
     paths = pam.get("decision_paths") if isinstance(pam, dict) else None
     if not isinstance(branches, list) or not isinstance(paths, list):
         return ERROR, None, "The PAM has no plan branches.", {}
-    spec = load_key()["actions"]
-    outcome = spec["outcome"]
-    if not any(isinstance(p, dict) and p.get("outcome") == outcome for p in paths):
-        return SKIP, None, "The PAM never decides Not upheld, so there is no Not upheld plan to check.", {}
-    normal = load_key()["normal"]
+    key = load_key()
+    rows, extra, not_decided = [], {}, []
+    for outcome, spec in key["actions"].items():
+        answers = outcome_answers(paths, outcome, key["normal"])
+        if answers is None:
+            not_decided.append(outcome_name(outcome))
+            continue
+        found, others = _outcome_rows(branches, outcome, spec, answers)
+        rows += found
+        if others:
+            extra[outcome] = others
+    if not rows:
+        return SKIP, None, f"The PAM never decides {' or '.join(not_decided)}, so there is no plan to check.", {}
+    wrong = [r for r in rows if r["status"] == FAIL]
+    score = (len(rows) - len(wrong)) / len(rows)
+    status = PASS if score >= threshold else FAIL
+    reason = f"{len(rows) - len(wrong)} of {len(rows)} action rules met."
+    if wrong:
+        reason += " " + " ".join(f"{outcome_name(r['outcome'])}, {r['action'].replace('_', ' ')}: {r['reason']}"
+                                 for r in wrong)
+    if not_decided:
+        reason += f" Not checked: the PAM never decides {' or '.join(not_decided)}."
+    return status, score, reason, {"rows": rows, "extra": extra, "not_decided": not_decided}
+
+
+def outcome_answers(paths: list, outcome: str, normal: dict) -> dict | None:
+    """A complaint the PAM decides as `outcome`: the normal answers plus the answers its first such path names
+    (so a question the PAM made up, e.g. bank_error_identified, gets the value that path needs). None when the PAM
+    never decides that outcome."""
+    path = next((p for p in paths if isinstance(p, dict) and p.get("outcome") == outcome), None)
+    if path is None:
+        return None
+    answers = dict(normal)
+    for c in path.get("conditions") or []:
+        if isinstance(c, dict) and c.get("operator") in ("equals", "in") and len(c.get("values") or []) >= 1:
+            value = str(c["values"][0]).lower()
+            answers[c.get("slot_id")] = {"true": True, "false": False}.get(value, c["values"][0])
+    return answers
+
+
+def _outcome_rows(branches: list, outcome: str, spec: dict, answers: dict) -> tuple[list, list]:
     planned = _planned(branches, outcome)
     rows = []
     for action in spec.get("always") or []:
-        rows.append(_row(action, "always", _planned_for(planned, action, normal),
+        rows.append(_row(outcome, action, "always", _planned_for(planned, action, answers),
                          "Planned only under a condition." if _any(planned, action) else "Not planned."))
     for action, triggers in (spec.get("when") or {}).items():
-        missing = [t for t in triggers if not _planned_for(planned, action, {**normal, t: True})]
-        rows.append(_row(action, "when " + " or ".join(t.replace("_", " ") for t in triggers), not missing,
+        missing = [t for t in triggers if not _planned_for(planned, action, {**answers, t: True})]
+        rows.append(_row(outcome, action, "when " + " or ".join(t.replace("_", " ") for t in triggers), not missing,
                          "Not planned when " + " or ".join(t.replace("_", " ") for t in missing) + "."))
     for action in spec.get("consider") or []:
-        rows.append(_row(action, "consider", _any(planned, action), "Not planned."))
+        rows.append(_row(outcome, action, "consider", _any(planned, action), "Not planned."))
+    never_note = "Planned for Not upheld (Upheld only)." if outcome == "not_upheld" else (
+        f"Planned for {outcome_name(outcome)}, which the page doesn't allow.")
     for action in spec.get("never") or []:
-        rows.append(_row(action, "never", not _any(planned, action), "Planned for Not upheld (Upheld only)."))
+        rows.append(_row(outcome, action, "never", not _any(planned, action), never_note))
     known = {r["action"] for r in rows}
-    extra = sorted({a["type"] for a in planned} - known)
-    wrong = [r for r in rows if r["status"] == FAIL]
-    score = (len(rows) - len(wrong)) / len(rows) if rows else None
-    status = PASS if score is not None and score >= threshold else FAIL
-    reason = f"{len(rows) - len(wrong)} of {len(rows)} action rules met."
-    if wrong:
-        reason += " " + " ".join(f"{r['action'].replace('_', ' ').capitalize()}: {r['reason']}" for r in wrong)
-    return status, score, reason, {"rows": rows, "extra": extra}
+    return rows, sorted({a["type"] for a in planned} - known)
 
 
 def _planned(branches: list, outcome: str) -> list[dict]:
@@ -214,5 +245,6 @@ def _any(planned: list, action: str) -> bool:
     return any(a["type"] == action for a in planned)
 
 
-def _row(action: str, rule: str, ok: bool, problem: str) -> dict:
-    return {"action": action, "rule": rule, "status": PASS if ok else FAIL, "reason": "" if ok else problem}
+def _row(outcome: str, action: str, rule: str, ok: bool, problem: str) -> dict:
+    return {"outcome": outcome, "action": action, "rule": rule, "status": PASS if ok else FAIL,
+            "reason": "" if ok else problem}

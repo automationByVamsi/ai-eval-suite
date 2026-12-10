@@ -59,7 +59,7 @@ def _rows(case: CaseResult, metric: str) -> dict | None:
         return None
     if metric == RULES:
         return {f"Rule {r['id']}: {r['situation']}": r for r in rows if r["status"] != "not_checkable"}
-    return {f"{words(r['action']).capitalize()} ({r['rule']})": r for r in rows}
+    return {f"{outcome_names(r.get('outcome', 'not_upheld'))}: {words(r['action'])} ({r['rule']})": r for r in rows}
 
 
 def _rule_cell(row: dict) -> tuple[str, bool]:
@@ -117,7 +117,7 @@ def pam_consistency_html(reps: list[CaseResult]) -> str:
     if data["rules"]:
         out.append(_table("What the PAM decides for each rule", data["rules"], heads))
     if data["actions"]:
-        out.append(_table("Actions for Not upheld", data["actions"], heads))
+        out.append(_table("Actions for each outcome", data["actions"], heads))
     out.append('<div class="caption">Red = differs from the answer key · tinted rows change between runs · '
                '– = run not checked.</div>')
     models = "".join(f'<details class="pc-pam"><summary>Run {c.rep + 1}: the PAM</summary>{model}</details>'

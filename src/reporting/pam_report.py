@@ -53,7 +53,7 @@ def pam_verdict(results: list) -> dict | None:
         problems += [f"Rule {r['id']} ({r['situation'].lower()}): {r['reason']}"
                      for r in rules.details.get("rows") or [] if r["status"] == FAIL]
     if actions and actions.status == FAIL:
-        problems += [f"{words(r['action']).capitalize()}: {r['reason']}"
+        problems += [f"{outcome_names(r['outcome'])}, {words(r['action'])}: {r['reason']}"
                      for r in actions.details.get("rows") or [] if r["status"] == FAIL]
     if problems:
         status, headline = FAIL, f"❌ FAIL: {len(problems)} problem{'s' * (len(problems) != 1)} against the answer key."
@@ -163,18 +163,23 @@ def _rules_table(d: dict) -> str:
 
 
 def _actions_table(result: Any) -> str:
+    title = '<div class="card-label" style="margin-top:14px">Actions for each outcome</div>'
     if result.status in (SKIP, ERROR) or not result.details.get("rows"):
-        return f'<div class="card-label">Actions for Not upheld</div><div class="pr-note">{ui.esc(result.reason)}</div>'
+        return f'{title}<div class="pr-note">{ui.esc(result.reason)}</div>'
     body = "".join(
-        f'<tr><td>{ui.esc(words(r["action"]).capitalize())}</td><td>{ui.esc(r["rule"])}</td>'
+        f'<tr><td>{ui.esc(outcome_names(r.get("outcome", "not_upheld")))}</td><td>{ui.esc(words(r["action"]).capitalize())}</td>'
+        f'<td>{ui.esc(r["rule"])}</td>'
         f'<td class="{"pr-ok" if r["status"] == PASS else "pr-no"}">{"✓" if r["status"] == PASS else "✗"}</td>'
         f'<td class="row-reason">{ui.esc(r["reason"])}</td></tr>' for r in result.details["rows"])
-    extra = result.details.get("extra") or []
-    note = (f'<div class="pr-note">Also planned (not in the key): {ui.esc(", ".join(words(e) for e in extra))}.</div>'
-            if extra else "")
-    return ('<div class="card-label" style="margin-top:14px">Actions for Not upheld</div>'
-            '<div class="grid-wrap"><table class="grid"><thead><tr><th>Action</th><th>Required</th><th></th>'
-            f'<th>Note</th></tr></thead><tbody>{body}</tbody></table></div>{note}')
+    notes = []
+    extra = result.details.get("extra") or {}
+    for outcome, actions in (extra.items() if isinstance(extra, dict) else [("not_upheld", extra)]):
+        notes.append(f"Also planned for {outcome_names(outcome)} (not in the key): {', '.join(words(e) for e in actions)}.")
+    if missing := result.details.get("not_decided"):
+        notes.append(f"Not checked: the PAM never decides {' or '.join(missing)}.")
+    note = "".join(f'<div class="pr-note">{ui.esc(n)}</div>' for n in notes)
+    return (f'{title}<div class="grid-wrap"><table class="grid"><thead><tr><th>For</th><th>Action</th><th>Required</th>'
+            f'<th></th><th>Note</th></tr></thead><tbody>{body}</tbody></table></div>{note}')
 
 
 # --- the run's overview -------------------------------------------------------------------------------
@@ -193,7 +198,7 @@ def run_summary(cases: list) -> dict | None:
             labels[r["id"]] = r["situation"]
             wrong_rules[r["id"]] += r["status"] == FAIL
         for r in (found.get(ACTIONS).details.get("rows") or []) if ACTIONS in found else []:
-            wrong_actions[r["action"]] += r["status"] == FAIL
+            wrong_actions[f"{outcome_names(r.get('outcome', 'not_upheld'))}: {words(r['action'])}"] += r["status"] == FAIL
     return {"pams": len(verdicts), "checked": len(checked), "passed": sum(v["status"] == PASS for v in checked),
             "rules": [(i, labels[i], n) for i, n in sorted(wrong_rules.items()) if n],
             "actions": [(a, n) for a, n in sorted(wrong_actions.items()) if n]}
@@ -210,7 +215,7 @@ def run_summary_html(cases: list) -> str:
         head += f" · {s['pams'] - s['checked']} not checked"
     rows = [f'<tr><td>Rule {i}: {ui.esc(label)}</td><td>wrong in {n} of {s["checked"]}</td></tr>'
             for i, label, n in s["rules"]]
-    rows += [f'<tr><td>Action: {ui.esc(words(a))}</td><td>wrong in {n} of {s["checked"]}</td></tr>'
+    rows += [f'<tr><td>Action for {ui.esc(a)}</td><td>wrong in {n} of {s["checked"]}</td></tr>'
              for a, n in s["actions"]]
     table = (f'<div class="grid-wrap"><table class="grid"><thead><tr><th>What goes wrong</th><th>How often</th></tr>'
              f'</thead><tbody>{"".join(rows)}</tbody></table></div>') if rows else ""

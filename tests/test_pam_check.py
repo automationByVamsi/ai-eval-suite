@@ -43,7 +43,8 @@ GOOD_BRANCHES = [
     {"branch_id": "fin", "applies_to_outcomes": [], "conditions": [cond("customer_financial_difficulty", "true")],
      "actions": [{"type": "signpost_vulnerable"}]},
     {"branch_id": "pwal", "applies_to_outcomes": ["not_upheld"], "conditions": [], "actions": [{"type": "pay_pwal"}]},
-    {"branch_id": "redress", "applies_to_outcomes": ["upheld"], "conditions": [], "actions": [{"type": "pay_redress"}]},
+    {"branch_id": "redress", "applies_to_outcomes": ["upheld"], "conditions": [],
+     "actions": [{"type": "pay_distress"}, {"type": "pay_redress"}, {"type": "record_feedback"}]},
 ]
 
 
@@ -92,16 +93,30 @@ def test_actions_need_financial_difficulty_and_no_upheld_actions():
     branches.append({"branch_id": "bad", "applies_to_outcomes": [], "conditions": [], "actions": [{"type": "pay_distress"}]})
     status, _, reason, d = pam_check.actions({"answer": pam(branches=branches)}, 1.0)
     assert status == "fail"
-    assert "Not planned when customer financial difficulty." in reason
+    assert "Not upheld, signpost vulnerable: Not planned when customer financial difficulty." in reason
     assert "Planned for Not upheld (Upheld only)." in reason
-    no_nu = [p for p in GOOD_PATHS if p["outcome"] != "not_upheld"]
-    assert pam_check.actions({"answer": pam(no_nu)}, 1.0)[0] == "skip"
+    only_bau = [p for p in GOOD_PATHS if p["outcome"] == "drop_to_bau"]
+    assert pam_check.actions({"answer": pam(only_bau)}, 1.0)[0] == "skip"
+
+
+def test_upheld_actions_are_checked_too():
+    rows = pam_check.actions({"answer": pam()}, 1.0)[3]["rows"]
+    assert {r["outcome"] for r in rows} == {"not_upheld", "upheld"}
+    branches = GOOD_BRANCHES[:-1] + [{"branch_id": "up", "applies_to_outcomes": ["upheld"], "conditions": [],
+                                      "actions": [{"type": "pay_redress"}, {"type": "pay_pwal"}]}]
+    status, _, reason, d = pam_check.actions({"answer": pam(branches=branches)}, 1.0)
+    assert status == "fail"
+    assert "Upheld, pay distress: Not planned." in reason
+    assert "Upheld, pay pwal: Planned for Upheld, which the page doesn't allow." in reason
+    no_upheld = [p for p in GOOD_PATHS if p["outcome"] != "upheld"]
+    status, _, reason, d = pam_check.actions({"answer": pam(no_upheld)}, 1.0)
+    assert status == "pass" and d["not_decided"] == ["Upheld"] and "never decides Upheld" in reason
 
 
 def test_report_and_consistency_views():
     good, bad = results(pam()), results(pam([p for p in GOOD_PATHS if p["path_id"] != "cpa"]))
     assert pam_verdict(good)["status"] == "pass" and pam_verdict(bad)["status"] == "fail"
-    assert "Decision rules" in pam_case_html(bad) and "Actions for Not upheld" in pam_case_html(bad)
+    assert "Decision rules" in pam_case_html(bad) and "Actions for each outcome" in pam_case_html(bad)
     reps = [CaseResult("TC_001", rep=0, results=good), CaseResult("TC_001", rep=1, results=bad)]
     summary = run_summary(reps)
     assert summary["passed"] == 1 and summary["rules"] == [(8, "Code 58/59, balance equal to or more than the payment, CPA block", 1)]

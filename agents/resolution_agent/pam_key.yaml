@@ -63,12 +63,19 @@ rules:
     when: {sufficient_funds_at_time_of_decline: true}
     not_outcome: not_upheld      # Athena is silent: anything but Not upheld (CJM to confirm Upheld or BAU)
 
-# What the PAM must plan for a Not upheld outcome (page 45907: mandatory communications, "Complaint is not
-# upheld", "Supporting vulnerable customers"). FOS signposting has no Domain Pack action type, so it isn't checked.
+# What the PAM must plan for each decided outcome (page 45907: "Complaint outcome - mandatory communications",
+# "Supporting vulnerable customers", "Complaint is not upheld", "Complaint is upheld"). Drop to BAU hands the
+# case back, so it has no actions to check. FOS signposting has no Domain Pack action type, so it isn't checked.
 actions:
-  outcome: not_upheld
-  always: [apologise, explain_outcome]
-  when:
-    signpost_vulnerable: [customer_vulnerable, customer_financial_difficulty]   # either one must trigger it
-  consider: [pay_pwal]
-  never: [pay_distress, pay_redress, refund_amount]                         # Upheld-only actions
+  not_upheld:
+    always: [apologise, explain_outcome]
+    when:
+      signpost_vulnerable: [customer_vulnerable, customer_financial_difficulty]   # either one must trigger it
+    consider: [pay_pwal]
+    never: [pay_distress, pay_redress, refund_amount]                         # Upheld-only actions
+  upheld:
+    always: [apologise, explain_outcome]
+    when:
+      signpost_vulnerable: [customer_vulnerable, customer_financial_difficulty]
+    consider: [pay_distress, pay_redress, record_feedback]                    # D&I, redress, ticket for a new bank error
+    never: [pay_pwal]                                                         # PWAL is offered only when not upheld

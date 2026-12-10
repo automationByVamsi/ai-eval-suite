@@ -123,7 +123,7 @@ def first_issue(case: CaseResult) -> str:
 
 
 LABELS = {"pam_rules": "Decision rules check",
-          "pam_actions": "Actions check (Not upheld)"}
+          "pam_actions": "Actions check"}
 
 
 def label(name: str) -> str:

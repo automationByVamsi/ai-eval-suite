@@ -17,7 +17,7 @@ pam_rules:
   deterministic: agents.resolution_agent.pam_check.rules
 
 pam_actions:
-  description: "Checks the PAM's plan for Not upheld has the actions the answer key requires (apologise, explain the outcome, signpost when vulnerable or in financial difficulty, consider PWAL) and no Upheld-only ones. Pass = all met."
+  description: "Checks the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the answer key requires (apologise, explain, signpost when vulnerable or in financial difficulty, consider PWAL or D&I/redress) and none the page doesn't allow. Pass = all met."
   needs: [answer]
   deterministic: agents.resolution_agent.pam_check.actions
 

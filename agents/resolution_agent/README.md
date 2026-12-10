@@ -67,7 +67,7 @@ each run's PAM with a fixed answer key, `pam_key.yaml` (Athena page 45907, treat
 | Check | What it does | Pass |
 | --- | --- | --- |
 | `pam_rules` (Decision rules check) | Runs each of the key's 9 rules through the PAM as a complaint: the normal in-scope answers plus the rule's own. Rules 1–5 are run with and without enough money | Every checkable rule gets the right outcome (two outcomes or none is a fail) |
-| `pam_actions` (Actions check) | Checks the PAM's Not upheld plan: apologise and explain always, signpost when vulnerable or in financial difficulty, consider PWAL, no Upheld-only actions | Every action rule met |
+| `pam_actions` (Actions check) | Checks the PAM's plan for Not upheld and for Upheld: apologise and explain always, signpost when vulnerable or in financial difficulty, consider PWAL (Not upheld) or D&I, redress and a feedback ticket (Upheld), and nothing the page allows only for the other outcome. Drop to BAU has no actions | Every action rule met |
 
 - Rule 6 (successful retry) is reported as not checkable: the Domain Pack has no question for it.
 - A question the PAM made up (e.g. `bank_error_identified`) is answered "no" and shown as an assumption.
