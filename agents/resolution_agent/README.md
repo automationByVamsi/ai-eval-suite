@@ -1,6 +1,8 @@
 # Resolution Agent
 
-> How the agent works inside (stages, schemas, rules) and how we evaluate it (PAM and evidence binding):
+> How the agent works inside (two runs, nine stages, schemas, decision rules):
+> [docs/RESOLUTION_AGENT_HOW_IT_WORKS.md](../../docs/RESOLUTION_AGENT_HOW_IT_WORKS.md).
+> How we evaluate it (PAM and evidence binding checks, findings, how to run):
 > [docs/RESOLUTION_AGENT_EVALUATION.md](../../docs/RESOLUTION_AGENT_EVALUATION.md).
 
 The sanity suite sends a complaint reference as the user message to Complaints Workflow, finds the
