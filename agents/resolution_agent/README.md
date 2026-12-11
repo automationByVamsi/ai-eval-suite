@@ -1,5 +1,8 @@
 # Resolution Agent
 
+> How the agent works inside (stages, schemas, rules) and how we evaluate it (PAM and evidence binding):
+> [docs/RESOLUTION_AGENT_EVALUATION.md](../../docs/RESOLUTION_AGENT_EVALUATION.md).
+
 The sanity suite sends a complaint reference as the user message to Complaints Workflow, finds the
 latest `resolution_input` in the ADK state deltas, and sends `schema_version: 1` with the workflow's
 `source`, `case_id`, `records`, and `analysis` to the standalone Resolution Agent. It sends the
