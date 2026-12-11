@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_N01",
+  "description": "NC10012525: N01 third-party wording only ('my father's payment'): third party must not be confirmed from the complaint text.",
+  "input": {
+    "complaint_reference": "NC10012525"
+  }
+}

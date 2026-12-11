@@ -7,6 +7,7 @@
 #   deepeval (class in deepeval.metrics) | criteria (GEval rubric text) | question/answer/...: <field> (remap)
 #   deterministic (dotted Python callable returning status, score, reason and details)
 #   description (one plain-English line shown in the report: what the metric measures)
+#   scored (optional: how it is scored, when the engine alone would say it wrong, e.g. code plus an LLM judge)
 # Per agent in agent.yaml: threshold (default 0.7), engine, method, background, options.
 
 judge_temperature: null         # every judge's LLM; null = send none (gemini-3.7-flash rejects it). Scores at different temperatures are not comparable
@@ -20,6 +21,17 @@ pam_actions:
   description: "Checks the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the answer key requires (apologise, explain, signpost when vulnerable or in financial difficulty, consider PWAL or D&I/redress) and none the page doesn't allow. Pass = all met."
   needs: [answer]
   deterministic: agents.resolution_agent.pam_check.actions
+
+binding_reliability:
+  description: "Evidence binding: every item a binding cites is in the case file, and its status follows the agent's rule (cites a fact = confirmed, claims only = inferred, unknown or nothing = gap). Pass = every binding."
+  needs: [answer]
+  deterministic: agents.resolution_agent.binding_check.reliability
+
+binding_confirmed:
+  description: "Evidence binding: every value marked confirmed (so not asked) is proven by the facts it cites. Python checks figures (decline code, balance at the decline vs amount, card type); a blind LLM judge reads the rest. Pass = every confirmed value."
+  scored: "Code for figures + blind LLM judge (CorteX) for the rest"
+  needs: [answer]
+  deterministic: agents.resolution_agent.binding_check.confirmed
 
 relevance:
   description: "Does the answer address the question that was asked?"

@@ -6,6 +6,7 @@ A case that can't run raises CaseCouldNotRun and is recorded as an ERROR, never 
 from __future__ import annotations
 
 import dataclasses
+import os
 import importlib.util
 import json
 import shutil
@@ -62,6 +63,7 @@ def run_suite(agent_name: str, suite_name: str, *, offline: bool = False, reps: 
     ]
     if not judges:
         suite = dataclasses.replace(suite, metrics=[name for name in suite.metrics if name not in llm_metrics])
+    os.environ["EVAL_JUDGES"] = "1" if judges else "0"     # for checks that call a judge themselves (binding_check)
     cases = load_cases(agent, suite)
     if case_ids:
         cases = [c for c in cases if c["test_case_id"] in case_ids]

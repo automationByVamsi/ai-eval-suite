@@ -28,12 +28,19 @@ metrics:
   pam_actions:
     threshold: 1.0
     answer: procedure_application_model
+  # Evidence binding (case run): checked against the case file the agent had; no answer key (binding_check.py)
+  binding_reliability:
+    threshold: 1.0
+    answer: evidence_binding
+  binding_confirmed:
+    threshold: 1.0
+    answer: evidence_binding
 
-# REPS > 1: a case is consistent when both PAM checks pass in every run. The report also shows, rule by rule,
-# what the PAM decided in each run.
+# REPS > 1: a case is consistent when its checks (PAM or binding) pass in every run. The report also shows, rule by
+# rule, what the PAM decided in each run, and for binding each fact's value and status per run (watched, not gated).
 consistency:
-  all_pass: [pam_rules, pam_actions]
-  report: [athena_pages]
+  all_pass: [pam_rules, pam_actions, binding_reliability, binding_confirmed]
+  report: [athena_pages, binding_facts]
 
 suites:
   pam:
@@ -41,6 +48,12 @@ suites:
     metrics: [pam_rules, pam_actions]
     checks: none
     traces: pam
+  # Evidence binding: make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1 (JUDGES=0: figures only)
+  binding:
+    testdata: testdata/binding
+    metrics: [binding_reliability, binding_confirmed]
+    checks: none
+    traces: binding
   sanity:
     metrics: []
     checks: none

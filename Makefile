@@ -29,7 +29,7 @@ FLAGS = --reps $(REPS) $(if $(METRICS),--metrics $(METRICS)) $(if $(BUILD),--bui
 UV_RUN = uv run --frozen $(if $(VIRTUAL_ENV),--active)
 EVAL   = $(UV_RUN) python -m src          # the CLI: src/cli.py
 
-.PHONY: help setup cortex-login doctor list new-agent run baseline verdict sources goldens import-cases export-cases fields summary review-sheet calibrate report dashboard test
+.PHONY: help setup cortex-login doctor list new-agent run baseline verdict sources goldens import-cases export-cases fields summary review-sheet calibrate binding-calibrate report dashboard test
 
 help:
 	@echo "make setup                                  install everything (needs uv), create env/.env"
@@ -49,6 +49,7 @@ help:
 	@echo "make review-sheet AGENT=.. SUITE=.. [RUN=..] Excel of answers, pages + judge scores for SMEs to mark"
 	@echo "make report   AGENT=.. SUITE=.. [RUN=..]    one run as a single HTML file to share (the dashboard, offline)"
 	@echo "make calibrate FILE=..                      compare the judges with the SME's marks"
+	@echo "make binding-calibrate                      check the evidence binding judge on its known answers"
 	@echo "make dashboard                              open the results dashboard"
 	@echo "make test                                   test the framework itself (offline)"
 
@@ -115,6 +116,10 @@ report:
 calibrate:
 	@test -n "$(FILE)" || { echo 'Give the marked sheet: make calibrate FILE=outputs/review/<run id>.xlsx'; exit 1; }
 	$(EVAL) calibrate "$(FILE)"
+
+# The evidence binding judge on its fixed calibration set (agents/resolution_agent/binding_calibration.yaml).
+binding-calibrate:
+	$(UV_RUN) python -m agents.resolution_agent.binding_check calibrate
 
 dashboard:
 	$(UV_RUN) streamlit run src/reporting/dashboard.py

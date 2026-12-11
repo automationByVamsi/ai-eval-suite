@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_E01",
+  "description": "NC10012534: E01 Not upheld: £35 FCD decline, code 58. Balance at the decline may be missing in INT (funds then a gap).",
+  "input": {
+    "complaint_reference": "NC10012534"
+  }
+}

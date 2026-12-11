@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_E05",
+  "description": "NC10012538: E05 two £200.00 LMK NoteMachine declines (code 058, balances £36.48 / £40.52) plus a separate overdraft-fee complaint.",
+  "input": {
+    "complaint_reference": "NC10012538"
+  }
+}

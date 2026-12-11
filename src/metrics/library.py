@@ -17,7 +17,7 @@ from src.core.exceptions import ConfigError
 STANDARD_FIELDS = ("question", "answer", "contexts", "expected_answer")
 
 # Keys allowed in metric_library.yaml entries, and in an agent's `metrics:` entries.
-LIBRARY_KEYS = {"needs", "pegasus", "deepeval", "criteria", "deterministic", "module", "columns", "call", "description",
+LIBRARY_KEYS = {"scored", "needs", "pegasus", "deepeval", "criteria", "deterministic", "module", "columns", "call", "description",
                 *STANDARD_FIELDS}
 AGENT_KEYS = {"type", "threshold", "rubric", "criteria", "needs", "engine", "method", "background", "options", "description",
               *STANDARD_FIELDS}

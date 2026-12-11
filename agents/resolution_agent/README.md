@@ -80,3 +80,35 @@ make run AGENT=resolution_agent SUITE=pam OFFLINE=1           # replay saved tra
 ```
 
 With `REPS` > 1, the Consistency tab shows each run's verdict and, rule by rule, what the PAM decided in every run.
+
+## Evidence binding checks
+
+Before asking the colleague anything, the agent fills in each fact the PAM needs from the case data (the
+`case_adjudication_model` bindings). A **confirmed** value is not asked, so it must be proven; a gap or an inferred
+value is always asked, so it is safe. There is **no answer key**: every binding is checked against the case file the
+agent itself had (`accepted_case`), so the checks work for any case, any number of facts and facts the PAM made up.
+Code: `binding_check.py` (the parser builds the `evidence_binding` field).
+
+| Metric | What it does | How | Pass |
+| --- | --- | --- | --- |
+| `binding_reliability` (Evidence & status reliability) | Every cited item is in the case file, and the status follows the agent's rule: a cited fact → confirmed, claims only → inferred, unknown / a cited gap / nothing → gap. Colleague answers are skipped | Code | Every binding |
+| `binding_confirmed` (Confirmed value correctness) | Every confirmed value is proven by the facts it cites | Code for figures (decline code, balance at the decline vs amount, card type); otherwise a **blind** LLM judge | Every confirmed value |
+| Consistency (REPS > 1) | Each fact's value and status in every run; rows that change are tinted | Code | Watched, not gated |
+
+- **The judge never sees the agent's value, status or rationale.** It reads the cited facts and the fact's Domain
+  Pack description and says what they establish (stated / hedged / not stated) with a quote; Python checks the quote
+  is copied word for word and retries up to 3 times. Hedged, not stated or a different value fails; an unusable
+  reply is an ERROR, never a pass. Accepted answers are cached in `outputs/lookups/binding_judge/`.
+- `JUDGES=0`: only the figure checks run; values that need the judge are SKIP.
+- Check the judge first: `make binding-calibrate` runs it on `binding_calibration.yaml` (known answers). Trust its
+  verdicts only when it gets all of them right.
+- An equal balance counts as enough money; the Domain Pack says "greater than", so those cases are listed under
+  "Raise with SME".
+- Each failure is labelled **Binder** or **Intake** (e.g. two payment facts sharing one transaction ID).
+
+```sh
+make run AGENT=resolution_agent SUITE=binding JUDGES=1           # live, E01–E05, N01, N02
+make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1    # consistency
+make run AGENT=resolution_agent SUITE=binding OFFLINE=1          # replay saved traces
+make binding-calibrate                                           # the judge on known answers
+```

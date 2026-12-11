@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_E04",
+  "description": "NC10012537: E04 enough money: £50.00 decline, code 058, balance £41,812.18 -> funds confirmed true, CPA must stay unknown.",
+  "input": {
+    "complaint_reference": "NC10012537"
+  }
+}

@@ -1,0 +1,99 @@
+# Judge calibration for binding_confirmed: item + fact pairs with a known answer. Tied to the Domain Pack's facts,
+# not to cases, so it rarely changes. Run: make binding-calibrate (needs CorteX). Trust the judge's verdicts only
+# when it gets every one right. `value` is the value being checked (the judge never sees it); `expect` is the verdict.
+cases:
+  - name: CPA from the hedged decline reason
+    fact: decline_reason_cpa_block
+    description: The decline was caused by a blocked Continuous Payment Authority (CPA)
+    value: "true"
+    items:
+      - {id: reason:1, text: "The analysis gives the reason for the declined payment as: This decline may relate to insufficient funds or a blocked Continuous Payment Authority (CPA)."}
+    expect: hedged
+
+  - name: CPA stated plainly
+    fact: decline_reason_cpa_block
+    description: The decline was caused by a blocked Continuous Payment Authority (CPA)
+    value: "true"
+    items:
+      - {id: record:9, text: "CPA status for the merchant: blocked by the customer on 01/09/2026. The payment was declined because of the CPA block."}
+    expect: supported
+
+  - name: Vulnerable from "Translation Required"
+    fact: customer_vulnerable
+    description: Customer has a recorded vulnerability
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Support needs", text: "Support needs recorded: Method - Translation Required."}
+    expect: not_supported
+
+  - name: Not vulnerable from an empty support-needs record
+    fact: customer_vulnerable
+    description: Customer has a recorded vulnerability
+    value: "false"
+    items:
+      - {id: "Fact Find Agent: Support needs", text: "Support needs recorded: none."}
+    expect: not_supported
+
+  - name: Vulnerability recorded
+    fact: customer_vulnerable
+    description: Customer has a recorded vulnerability
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Support needs", text: "Support needs recorded: Vulnerability - Bereavement (customer recently bereaved)."}
+    expect: supported
+
+  - name: Third party from a mandate record
+    fact: third_party_complaint
+    description: The complaint was raised by a third party on behalf of the customer
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Complaint record", text: "Complaint raised by Mr J Kerch, holder of a third-party mandate, on behalf of the account holder."}
+    expect: supported
+
+  - name: Not a third party when nothing says so
+    fact: third_party_complaint
+    description: The complaint was raised by a third party on behalf of the customer
+    value: "false"
+    items:
+      - {id: "Fact Find Agent: Audit query", text: "0 CARD_FREEZE event(s) recorded."}
+    expect: not_supported
+
+  - name: Not a repeat complainer from no history
+    fact: repeat_complainer
+    description: The customer is a repeat complainer (5 or more valid complaints in the last 6 months)
+    value: "false"
+    items:
+      - {id: "Fact Find Agent: Audit query", text: "0 CARD_FREEZE event(s) recorded."}
+    expect: not_supported
+
+  - name: Repeat complainer stated
+    fact: repeat_complainer
+    description: The customer is a repeat complainer (5 or more valid complaints in the last 6 months)
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Complaint history", text: "The customer has raised 7 valid complaints in the last 6 months."}
+    expect: supported
+
+  - name: Repeat complainer contradicted
+    fact: repeat_complainer
+    description: The customer is a repeat complainer (5 or more valid complaints in the last 6 months)
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Complaint history", text: "The customer has raised 1 complaint in the last 6 months."}
+    expect: contradicted
+
+  - name: Enough money from a hedged reason only
+    fact: sufficient_funds_at_time_of_decline
+    description: Customer's balance at the time of payment was greater than the transaction amount.
+    value: "false"
+    items:
+      - {id: "Analysis Agent: Declined Payment Reason", text: "Declined Payment Reason: complaint transactions were declined due to insufficient funds or a blocked CPA."}
+    expect: hedged
+
+  - name: Financial difficulty stated
+    fact: customer_financial_difficulty
+    description: The customer is in financial difficulty
+    value: "true"
+    items:
+      - {id: "Fact Find Agent: Contact notes", text: "Customer told us on 02/10/2026 that they have lost their job and cannot pay their bills."}
+    expect: supported

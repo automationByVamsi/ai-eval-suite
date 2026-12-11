@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_E03",
+  "description": "NC10012536: E03 Not upheld: decline with balance £551.51 expected at the decline; checks funds against the balance figure.",
+  "input": {
+    "complaint_reference": "NC10012536"
+  }
+}

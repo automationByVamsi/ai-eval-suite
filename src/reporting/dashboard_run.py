@@ -12,6 +12,7 @@ from src.reporting.dashboard_cases import show_case_list
 from src.reporting.dashboard_consistency import show_consistency_tab
 from src.reporting.dashboard_data import load
 from src.reporting.dashboard_style import html
+from src.reporting.binding_report import BINDING_METRICS, binding_summary_html
 from src.reporting.pam_report import PAM_CSS, run_summary_html
 from src.reporting.summary import summarise, time_split
 from src.verdict.baseline import baseline_path
@@ -82,8 +83,8 @@ def show_header(run: Run, stats: dict) -> None:
 
 def show_overview(run: Run, stats: dict, summary: list[dict], consistency_rows: list[dict]) -> None:
     """Draw the Overview tab: KPIs, targets, consistency, scoreboards and cases needing attention."""
-    if {"pam_rules", "pam_actions"} & set(run.metrics):
-        html(f"<style>{PAM_CSS}</style>" + run_summary_html(run.cases))
+    if {"pam_rules", "pam_actions", *BINDING_METRICS} & set(run.metrics):
+        html(f"<style>{PAM_CSS}</style>" + run_summary_html(run.cases) + binding_summary_html(run.cases))
         show_needs_attention(run)
         return
     show_kpis(stats)

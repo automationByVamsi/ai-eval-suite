@@ -11,7 +11,10 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting.dashboard_style import html
 from src.reporting.json_view import json_viewer, parse_json
+from src.reporting.binding_report import BINDING_METRICS, binding_case_html
 from src.reporting.pam_report import PAM_CSS, PAM_METRICS, pam_case_html
+
+CASE_VIEW_METRICS = PAM_METRICS + BINDING_METRICS     # Resolution Agent cases shown as a verdict + table
 
 PAGE_SIZE = 25          # cases shown per page
 
@@ -32,7 +35,7 @@ def _case_header(case: CaseResult, reps: int) -> tuple[str, str]:
     color = {PASS: "green", FAIL: "red", ERROR: "orange"}[case.status]
     icon = {PASS: ":material/check_circle:", FAIL: ":material/cancel:", ERROR: ":material/error:"}[case.status]
     question = ui.short(case.description or case.question or "", 80) if any(
-        result.name in PAM_METRICS for result in case.results
+        result.name in CASE_VIEW_METRICS for result in case.results
     ) else ui.short(case.question or case.description or "", 80)
     bits = [f":{color}[**{case.status.upper()}**]", f"**{case.case_id}**"]
     if reps > 1:
@@ -209,7 +212,8 @@ def show_value(value) -> None:
 
 def show_pam_case(case: CaseResult, key: str) -> None:
     """A PAM case: the verdict and the answer key's rules, then the saved trace on demand."""
-    html(f"<style>{PAM_CSS}</style>" + pam_case_html(case.results, case.details.get("procedure_application_model")))
+    html(f"<style>{PAM_CSS}</style>" + (pam_case_html(case.results, case.details.get("procedure_application_model"))
+                                         or binding_case_html(case.results, case.details.get("evidence_binding"))))
     if warning := case.details.get("pam_trace_warning"):
         st.warning(f"The checks used the saved PAM. The agent's final response reported an error: {warning}")
     if st.checkbox("Show saved trace and pipeline details", key=f"pam_{key}_{case.case_id}_{case.rep}_pipeline"):
@@ -238,7 +242,7 @@ def show_case_list(r: Run, key: str, status_filter: list | None, search: str) ->
                 html(ui.problem_html(problem))
             if banners := ui.banners_html(case):
                 html(banners)
-            if any(result.name in PAM_METRICS for result in case.results):
+            if any(result.name in CASE_VIEW_METRICS for result in case.results):
                 show_pam_case(case, key)
                 continue
             left, right = st.columns([1.15, 1], gap="medium")

@@ -9,6 +9,7 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult, Run
 from src.reporting import dashboard_parts as ui
 from src.reporting import release
 from src.reporting.dashboard_style import html
+from src.reporting.binding_report import binding_consistency_html
 from src.reporting.pam_consistency import PAM_CONSISTENCY_CSS, pam_consistency_html
 
 
@@ -48,7 +49,7 @@ def show_case(row: dict, reps: list[CaseResult], spec: dict) -> None:
     with st.expander(title, icon=":material/check_circle:" if ok else ":material/cancel:", expanded=not ok):
         html(f'<div class="question">{ui.esc(reps[0].question or "-")}</div>')
         show_stats_line(row, spec)
-        if pam := pam_consistency_html(reps):    # Resolution Agent: what changed between runs
+        if pam := pam_consistency_html(reps) or binding_consistency_html(reps):    # Resolution Agent: what changed between runs
             html(f"<style>{PAM_CONSISTENCY_CSS}</style>{pam}")
             show_each_run(reps, "Each run's full output")
             return
