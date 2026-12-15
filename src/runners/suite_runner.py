@@ -247,7 +247,7 @@ def _readers(ctx: SuiteContext, lookup_errors: list[str]) -> str:
 
 
 DETAIL_TEXT_LIMIT = 4000
-KEEP_WHOLE: set[str] = set()      # fields saved uncut (none today)
+KEEP_WHOLE: set[str] = {"case_adjudication_model"}   # fields saved uncut (the evidence bindings, shown in full)
 
 
 def _for_display(fields: dict[str, Any]) -> dict[str, Any]:

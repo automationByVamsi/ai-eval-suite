@@ -288,6 +288,10 @@ def _answer_column(case: CaseResult) -> str:
     if d.get("resolution_result"):              # Resolution Agent: the real response, and a plain-words view of it
         answer = ('<details open><summary class="card-label">Agent response (JSON)</summary>'
                   + json_block(parse_json(d["resolution_result"]), open_levels=1) + "</details>"
+                  + '<details><summary class="card-label">Evidence binding (case adjudication model)</summary>'
+                  + json_block(parse_json(d.get("case_adjudication_model")), open_levels=2) + "</details>"
+                  + '<details><summary class="card-label">Case file the agent had (accepted_case)</summary>'
+                  + json_block(parse_json(d.get("case_file")), open_levels=2) + "</details>"
                   + '<details><summary class="card-label">Simplified view</summary>'
                   + _answer_html(case.answer or "") + _paths_html(d.get("pam_decision_paths")) + "</details>")
     elif case.answer:

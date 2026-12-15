@@ -14,3 +14,6 @@ fields:
   agent_route:         state.resolution_agent_result.route
   agent_error:         state.resolution_agent_result.error
   guardrail_confidence: state.procedure_judge_confidence.confidence
+  # Evidence binding as the agent produced it (shown in the case's Agent answer card)
+  case_adjudication_model: state.case_adjudication_model
+  case_file:               state.accepted_case

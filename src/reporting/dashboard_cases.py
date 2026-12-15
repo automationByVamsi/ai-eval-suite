@@ -72,9 +72,17 @@ def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
         html(f'<div class="card-label">Agent answer<span class="count">{"".join(meta)}</span></div>')
         if d.get("resolution_result"):               # Resolution Agent: the real response, and a plain-words view
             from src.reporting.json_view import json_viewer, parse_json
-            raw, simple = st.tabs(["Agent response (JSON)", "Simplified view"])
+            raw, cam, case_file, simple = st.tabs(["Agent response (JSON)", "Evidence binding (case adjudication model)",
+                                                   "Case file the agent had", "Simplified view"])
             with raw:
                 json_viewer(parse_json(d["resolution_result"]), height=460, open_levels=1)
+            with cam:
+                st.caption("Each fact the decision needs: value, status (confirmed / inferred / gap), the items it "
+                           "cites and the agent's rationale. Checked by the binding metrics on the right.")
+                json_viewer(parse_json(d.get("case_adjudication_model")), height=460, open_levels=2)
+            with case_file:
+                st.caption("accepted_case: the Fact Find and Analysis facts, claims and gaps the bindings can cite.")
+                json_viewer(parse_json(d.get("case_file")), height=460, open_levels=2)
             with simple:
                 if case.answer:
                     show_answer(case.answer)
