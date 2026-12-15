@@ -7,7 +7,7 @@ import json
 from conftest import ROOT
 
 from src.core.agent_config import load_agent
-from src.core.results import FAIL, PASS
+from src.core.results import FAIL, PASS, SKIP
 from src.fields.checks import run_checks
 from src.fields.extract import extract
 from src.runners.suite_runner import _message
@@ -42,9 +42,9 @@ def _fields(final):
     return values
 
 
-def _results(final):
+def _results(final, case=CASE):
     checks = {n: s for n, s in AGENT.checks.items() if s.get("group") == "evidence"}
-    return {r.name: r.status for r in run_checks(checks, _fields(final), CASE)}
+    return {r.name: r.status for r in run_checks(checks, _fields(final), case)}
 
 
 def test_response_type_is_sent():
@@ -63,6 +63,7 @@ def test_pages_are_read():
 
 def test_evidence_checks_pass_on_a_good_response():
     results = _results(EVIDENCE)
+    assert results.pop("gap_not_high_confidence") == SKIP          # the case expects no gap
     assert set(results.values()) == {PASS}, results
 
 
@@ -70,7 +71,9 @@ def test_high_confidence_on_a_gap_case_fails():
     bad = copy.deepcopy(EVIDENCE)
     bad["validation"]["confidence"] = "HIGH"
     bad["pages"][0]["is_anchor"] = False                         # and no anchor
-    results = _results(bad)
+    gap_case = copy.deepcopy(CASE)
+    gap_case["expected"]["expected_gap"] = True                    # a case where one ask is in no page
+    results = _results(bad, gap_case)
     assert results["gap_not_high_confidence"] == FAIL and results["one_anchor"] == FAIL
 
 

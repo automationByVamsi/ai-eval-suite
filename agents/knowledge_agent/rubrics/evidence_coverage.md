@@ -1,18 +1,22 @@
-The input is a request from the Resolution Agent for the bank's procedure pages. It can hold more
-than one ask (for example: how to investigate a declined debit card payment, AND how to handle a
-complaint raised by a third party). The actual output is the set of pages the knowledge assistant
-returned, each with its title and text.
+The input is a request from the Resolution Agent for the bank's procedure pages. It often holds more than one
+ask: the complaint type the procedure is for (for example a debit card payment declined for insufficient funds)
+plus another point raised in the complaint (for example a third party, the service received, a repeat
+complainer). The actual output is the pages returned, each with its title and text.
+
+How the Resolution Agent uses the pages: it follows the main procedure page (the treatment strategy) to decide
+the complaint. For a point that procedure does not handle, it only needs to know where the case goes, so a clear
+routing rule is enough (for example "If the complaint was raised by a third party, do not follow this treatment
+strategy. Instead, follow the 3rd Party Complaints guidance"). It does not need the other team's full policy.
 
 Step 1: list each distinct ask in the input.
-Step 2: for each ask, decide whether at least one returned page gives specific guidance on it
-(steps, rules or conditions), not just a passing mention or a one-line redirect to another team.
-Score by the share of asks that are covered.
+Step 2: for each ask, decide whether a returned page tells the agent what to do in that situation: steps, rules,
+conditions, or a clear rule saying not to use this procedure and which guidance to follow instead.
+Score by the share of asks covered.
 
 Score higher when:
-- Every ask in the input has at least one page with specific guidance on it
-- The pages for each ask are about the same product, channel and situation as the ask
+- Every ask has a page with steps or rules for it, or a clear routing rule for it
+- The main page is the procedure for the complaint type in the input
 
 Score lower when:
-- An ask has no page at all, or only a passing mention or redirect
-- Most pages cover one ask and the other ask is left out
-- Pages are about a different product or situation than the ask
+- An ask is not mentioned in any page, or only in passing with no instruction
+- The pages are about a different product, channel or situation than the ask

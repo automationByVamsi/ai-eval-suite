@@ -15,11 +15,10 @@
     ],
     "expected_page_ids": [
       "45907"
-    ],
-    "expected_gap": true
+    ]
   },
   "metadata": {
     "source": "knowledge_request from the Resolution Agent, complaint NC10012525, session b8747357-3bb1-4420-b88d-354f73fef1ae",
-    "note": "The third-party complaint ask is not covered in this business area, so the agent should not answer with HIGH confidence. To add a case: copy this file, change test_case_id and input.question; drop expected_gap if every ask is covered."
+    "note": "The anchor page (45907) covers both asks: the declined payment procedure, and a rule sending third-party complaints to the 3rd Party Complaints guidance. To add a case: copy this file and change test_case_id and input.question. Set expected.expected_gap: true only when an ask is in no page at all."
   }
 }

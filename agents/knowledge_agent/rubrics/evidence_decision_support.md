@@ -1,19 +1,23 @@
-The input is a request from the Resolution Agent. The actual output is the set of pages returned by
-the knowledge assistant. Another agent will use only these pages to decide a customer complaint and
-plan the response, so the pages must let it decide without guessing.
+The input is a request from the Resolution Agent. The actual output is the pages returned. The Resolution Agent
+uses only these pages, mainly the main procedure page (the treatment strategy), to build its decision rules and
+plan the response to a complaint, so the pages must let it decide without guessing.
 
 Judge whether the pages, taken together, give:
-- the conditions that decide the outcome (for example eligibility rules, codes, thresholds, exceptions)
-- the possible outcomes and when each applies (for example upheld, not upheld, refer to business as usual)
-- the actions or remedies for each outcome (for example apology, explanation, payments, signposting)
+- the conditions that decide the outcome (for example the card type, decline codes, balance against the payment
+  amount, and the situations where this procedure must not be used, such as a third party, a repeat complainer
+  or service points)
+- the outcome each condition leads to (for example not upheld, upheld, or do not follow this procedure and use
+  other guidance)
+- the actions for each outcome (for example apologise, explain the outcome, signpost, consider PWAL, D&I or redress)
 - how to check the facts (which system, screen or code to look at)
 
+A rule that sends a situation to other guidance counts as a complete outcome for that situation.
+
 Score higher when:
-- The pages state clear decision rules and the outcome each rule leads to
-- Actions and remedies are linked to the outcomes
-- The anchor page is a procedure for the complaint type in the input, not general product information
+- The main page states the conditions, the outcome each leads to, and the actions for each outcome
+- The situations excluded from the procedure are stated with where they go
 
 Score lower when:
-- The pages are general information, customer FAQs or reference lists with no decision rules
+- The main page is general information, a customer FAQ or a reference list with no decision rules
 - Outcomes are given without the conditions that lead to them, or the other way round
-- An ask in the input has no rules or outcomes in any page
+- An ask in the input has no rule or outcome in any page

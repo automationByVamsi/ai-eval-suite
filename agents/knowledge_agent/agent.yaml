@@ -75,9 +75,11 @@ metrics:
       a customer complaint. It asks with response_type "evidence", so the response must be source pages,
       not a written answer: one anchor page (the main procedure for the business area), related pages,
       each with its full text and link, plus validation scores and a confidence level. The query can hold
-      more than one ask. Judge whether the response has this evidence shape, whether the pages fit every
-      ask in the query, and whether the confidence is lowered when an ask is not covered. Do not judge
-      factual accuracy against outside knowledge.
+      more than one ask: the complaint type plus another point in the complaint (a third party, the service,
+      a repeat complainer). For such a point a clear rule in the procedure saying not to use it and which
+      guidance to follow instead is a full answer, because the Resolution Agent only routes that point.
+      Judge whether the response has this evidence shape and whether the pages fit every ask in the query.
+      Do not judge factual accuracy against outside knowledge.
   # Every ask in the query has a page with real guidance (RA queries often join two asks).
   evidence_coverage:         {rubric: rubrics/evidence_coverage.md, threshold: 0.7}
   # The pages give the conditions, outcomes and remedies needed to decide a complaint.
