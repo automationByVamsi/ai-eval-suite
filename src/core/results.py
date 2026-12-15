@@ -6,7 +6,7 @@ Statuses: pass | fail | skip (data missing) | error (could not run).
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 
@@ -141,11 +141,17 @@ def load_run(ref: str, agent: str | None = None, suite: str | None = None) -> Ru
     cases = []
     for raw in data.pop("cases"):
         raw.pop("status", None)            # derived, not stored on the object
-        results = [Result(**r) for r in raw.pop("results")]
+        results = [Result(**_known(Result, r)) for r in raw.pop("results")]
         if not raw.get("question") and isinstance(raw.get("input"), dict):   # older runs: errored cases had none
             raw["question"] = str(raw["input"].get("question") or "")
-        cases.append(CaseResult(**raw, results=results))
-    return Run(**data, cases=cases)
+        cases.append(CaseResult(**_known(CaseResult, raw), results=results))
+    return Run(**_known(Run, data), cases=cases)
+
+
+def _known(cls: type, raw: dict) -> dict:
+    """Only the keys `cls` has: runs saved by another branch (e.g. with result `details`) still load."""
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in raw.items() if k in names}
 
 
 def flat(agent: str) -> str:
