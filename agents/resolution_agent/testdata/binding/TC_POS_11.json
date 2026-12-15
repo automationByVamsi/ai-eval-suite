@@ -3,5 +3,8 @@
   "description": "NC10012520: positive scenario; funds were sufficient in the data, so Not upheld is not reachable (check the test data), standalone Resolution Agent case run.",
   "input": {
     "complaint_reference": "NC10012520"
+  },
+  "metadata": {
+    "release": true
   }
 }

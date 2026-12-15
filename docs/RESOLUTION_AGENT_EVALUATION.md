@@ -92,8 +92,8 @@ Actions per outcome:
 
 | Metric | What it does | Pass |
 |---|---|---|
-| `pam_rules` (Decision rules check) | Each key rule is run through the PAM's decision paths as a complaint: the "normal" in-scope answers, changed only by the rule's own answer. Rules 1–5 run with and without enough money. A path fires when all its conditions hold | Every checkable rule gets the right outcome. Two outcomes or none = fail |
-| `pam_actions` (Actions check) | For each outcome the PAM decides, it builds a complaint that reaches that outcome, collects the branches that apply, and checks always / when / consider / never | Every action rule met |
+| `pam_decision_accuracy` (Decision rules check) | Each key rule is run through the PAM's decision paths as a complaint: the "normal" in-scope answers, changed only by the rule's own answer. Rules 1–5 run with and without enough money. A path fires when all its conditions hold | Every checkable rule gets the right outcome. Two outcomes or none = fail |
+| `pam_action_accuracy` (Actions check) | For each outcome the PAM decides, it builds a complaint that reaches that outcome, collects the branches that apply, and checks always / when / consider / never | Every action rule met |
 
 - A question the PAM made up (e.g. `bank_error_identified`) is answered "no" and shown as an assumption.
 - **Consistency (REPS > 1):** a case is consistent when both checks pass in every run. The Consistency tab shows

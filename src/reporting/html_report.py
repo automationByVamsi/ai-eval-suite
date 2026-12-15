@@ -172,7 +172,8 @@ def _needs_attention(run: Run) -> str:
 
 def _why_html(case: CaseResult) -> str:
     """Why a case needs attention: the PAM verdict when there is one, else the first issue."""
-    j = pam_verdict(case.results) or binding_verdict(case.results)
+    verdicts = [v for v in (pam_verdict(case.results), binding_verdict(case.results)) if v]
+    j = next((v for v in verdicts if v["status"] == FAIL), verdicts[0] if verdicts else None)
     if j and j["status"] == FAIL:
         return ui.esc(j["summary"])
     problems = ui.problems(case)
@@ -246,8 +247,7 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<b>{ui.esc(case.case_id)}</b>{rep} · {ui.esc(ui.short(case.question or case.description or "", 90))}'
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
-    if pam := (pam_case_html(case.results, (case.details or {}).get("procedure_application_model"))
-               or binding_case_html(case.results, (case.details or {}).get("evidence_binding"))):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
+    if pam := ra_case_html(case.results, case.details or {}):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
         body += _card(pam)
         body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
     else:
@@ -444,7 +444,7 @@ def _consistency(run: Run, consistency_rows: list[dict]) -> str:
                                        for r in ui.split(c)[0])
                              + f'</div>{_answer_html(c.answer) if c.answer else "<em>No answer.</em>"}')
                        for c in reps)
-        if pam := pam_consistency_html(reps) or binding_consistency_html(reps):     # Resolution Agent: what changed between runs, raw output folded away
+        if pam := _join_sections(pam_consistency_html(reps), binding_consistency_html(reps)):     # Resolution Agent: what changed between runs, raw output folded away
             body += (pam + '<details class="pc-raw" style="margin-top:14px"><summary class="card-label">'
                      "Each run's full output</summary>" + runs + "</details>")
             out.append(_case_block(row, ok, why, body))
@@ -664,3 +664,16 @@ document.addEventListener('click', function (e) {
 })();
 </script>""" + JSON_JS
 
+
+
+def ra_case_html(results: list, details: dict) -> str:
+    """Resolution Agent case: the PAM section and the evidence binding section, whichever ran (both in a release run)."""
+    return _join_sections(pam_case_html(results, details.get("procedure_application_model")),
+                          binding_case_html(results, details.get("evidence_binding")))
+
+
+def _join_sections(pam: str, binding: str) -> str:
+    if pam and binding:
+        return ('<div class="card-label">Decision rules (PAM)</div>' + pam
+                + '<div class="card-label" style="margin-top:14px">Evidence binding</div>' + binding)
+    return pam or binding

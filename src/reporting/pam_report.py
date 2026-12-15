@@ -1,5 +1,5 @@
 """
-The report for the PAM checks (pam_rules, pam_actions): one verdict line, the answer key's rules with what the
+The report for the PAM checks (pam_decision_accuracy, pam_action_accuracy): one verdict line, the answer key's rules with what the
 PAM decides, and the Not upheld actions. Used by the HTML report and the dashboard. No LLM.
 """
 
@@ -11,7 +11,7 @@ from typing import Any
 from src.core.results import ERROR, FAIL, PASS, SKIP
 from src.reporting import dashboard_parts as ui
 
-RULES, ACTIONS = "pam_rules", "pam_actions"
+RULES, ACTIONS = "pam_decision_accuracy", "pam_action_accuracy"
 PAM_METRICS = (RULES, ACTIONS)
 OUTCOMES = {"drop_to_bau": "Drop to BAU", "not_upheld": "Not upheld", "upheld": "Upheld"}
 

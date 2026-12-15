@@ -3,5 +3,8 @@
   "description": "NC10012510: positive scenario (Not upheld journey), standalone Resolution Agent case run.",
   "input": {
     "complaint_reference": "NC10012510"
+  },
+  "metadata": {
+    "release": true
   }
 }

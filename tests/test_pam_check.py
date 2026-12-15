@@ -54,7 +54,7 @@ def pam(paths=GOOD_PATHS, branches=GOOD_BRANCHES):
 
 def results(model):
     out = []
-    for name, fn in (("pam_rules", pam_check.rules), ("pam_actions", pam_check.actions)):
+    for name, fn in (("pam_decision_accuracy", pam_check.rules), ("pam_action_accuracy", pam_check.actions)):
         status, score, reason, details = fn({"answer": model}, 1.0)
         out.append(Result(name, "judge", status, reason=reason, score=score, details=details))
     return out
@@ -126,7 +126,7 @@ def test_report_and_consistency_views():
     assert any("Rule 8" in line for line in data["summary"])
     assert "What the PAM decides for each rule" in pam_consistency_html(reps)
     run = Run(agent="resolution_agent", suite="pam", reps=2, run_id="t", cases=reps,
-              consistency={"all_pass": ["pam_rules", "pam_actions"]})
+              consistency={"all_pass": ["pam_decision_accuracy", "pam_action_accuracy"]})
     html = report_html(run)
     assert "1 of 2 PAMs match the answer key" in html and "What the PAM decides for each rule" in html
 

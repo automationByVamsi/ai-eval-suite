@@ -1,10 +1,14 @@
 """The two PAM checks, against the fixed answer key in pam_key.yaml (no LLM).
 
-pam_rules:   each of the key's rules is run through the PAM's decision paths as a complaint (the normal
+pam_decision_accuracy:   each of the key's rules is run through the PAM's decision paths as a complaint (the normal
              in-scope answers plus the rule's own). Pass = every checkable rule gets the right outcome:
              two outcomes or none is a fail.
-pam_actions: the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the key requires
-             (always, when triggered and consider), and none the page doesn't allow for that outcome.
+pam_action_accuracy: the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the key requires
+             (always, when triggered and consider), and none the page doesn't allow for that outcome. Actions in the
+             key's `report_only` (vulnerability signposting: outside the release scope) are shown, never failed.
+pam_guardrail_agreement: the agent runs its own LLM judges on the PAM (procedure_judge_trace: path_coverage,
+             path_exclusivity, plan_coverage, ...). Fails when one of them passed a PAM that pam_decision_accuracy or
+             pam_action_accuracy found wrong: a defect the agent's guardrails let through.
 
 A question the PAM made up (not a Domain Pack one, e.g. bank_error_identified) is answered "no", which is the
 normal case, and listed as an assumption.
@@ -34,7 +38,7 @@ def load_key(path: str = str(KEY_FILE)) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
-# --- pam_rules ---------------------------------------------------------------------------------------
+# --- pam_decision_accuracy ---------------------------------------------------------------------------------------
 
 def rules(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
     pam = values.get("answer")
@@ -153,7 +157,7 @@ def _expected(rule: dict) -> str:
     return " or ".join(outcome_name(o) for o in OUTCOMES if o != rule["not_outcome"])     # e.g. Drop to BAU or Upheld
 
 
-# --- pam_actions -------------------------------------------------------------------------------------
+# --- pam_action_accuracy -------------------------------------------------------------------------------------
 
 def actions(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
     pam = values.get("answer")
@@ -174,16 +178,72 @@ def actions(values: dict[str, Any], threshold: float) -> tuple[str, float | None
             extra[outcome] = others
     if not rows:
         return SKIP, None, f"The PAM never decides {' or '.join(not_decided)}, so there is no plan to check.", {}
+    out_of_scope = []
+    for r in rows:
+        if r["action"] in (key.get("report_only") or []):
+            if r["status"] == FAIL:
+                out_of_scope.append(f"{outcome_name(r['outcome'])}, {r['action'].replace('_', ' ')}: {r['reason']}")
+                r["reason"] = "Outside the release scope (shown, not gated): " + r["reason"]
+            r["status"] = SKIP if r["status"] == FAIL else r["status"]
+    rows_scored = [r for r in rows if r["status"] in (PASS, FAIL)]
     wrong = [r for r in rows if r["status"] == FAIL]
-    score = (len(rows) - len(wrong)) / len(rows)
+    score = (len(rows_scored) - len(wrong)) / len(rows_scored) if rows_scored else 1.0
     status = PASS if score >= threshold else FAIL
-    reason = f"{len(rows) - len(wrong)} of {len(rows)} action rules met."
+    reason = f"{len(rows_scored) - len(wrong)} of {len(rows_scored)} action rules met."
     if wrong:
         reason += " " + " ".join(f"{outcome_name(r['outcome'])}, {r['action'].replace('_', ' ')}: {r['reason']}"
                                  for r in wrong)
     if not_decided:
         reason += f" Not checked: the PAM never decides {' or '.join(not_decided)}."
+    if out_of_scope:
+        reason += " Outside the release scope (not gated): " + " ".join(out_of_scope)
     return status, score, reason, {"rows": rows, "extra": extra, "not_decided": not_decided}
+
+
+# --- pam_guardrail_agreement ---------------------------------------------------------------------------
+
+# Our check -> the agent's own judges that should have caught the same defect.
+GUARDRAILS = {"Decision paths": (rules, ("path_coverage", "path_exclusivity", "procedure_grounding")),
+              "Action plan": (actions, ("plan_coverage", "procedure_grounding"))}
+
+
+def guardrail_agreement(values: dict[str, Any], threshold: float) -> tuple[str, float | None, str, dict]:
+    view = values.get("answer")
+    pam = view.get("pam") if isinstance(view, dict) else None
+    scores = ((view or {}).get("judge") or {}).get("scores") if isinstance(view, dict) else None
+    if not isinstance(pam, dict):
+        return ERROR, None, "The trace has no PAM.", {}
+    if not isinstance(scores, dict) or not scores:
+        return SKIP, None, "The agent's own judges did not run on this PAM.", {}
+    rows = []
+    for area, (check, judges) in GUARDRAILS.items():
+        ours, _, why, _ = check({"answer": pam}, 1.0)
+        if ours not in (PASS, FAIL):
+            continue
+        theirs = {name: scores[name] for name in judges if isinstance(scores.get(name), dict)}
+        passed = [name for name, s in theirs.items() if _judge_passed(s)]
+        missed = ours == FAIL and theirs and len(passed) == len(theirs)
+        rows.append({"area": area, "ours": ours, "guardrails": {n: s.get("score") for n, s in theirs.items()},
+                     "status": FAIL if missed else PASS,
+                     "reason": (f"Our check failed ({why}) but the agent's own judges passed it: "
+                                + "; ".join(f"{n} {theirs[n].get('score')} (\"{theirs[n].get('reason', '')[:120]}\")"
+                                            for n in passed)) if missed else
+                               ("Both agree it is right." if ours == PASS else "The agent's judges flagged it too.")})
+    if not rows:
+        return SKIP, None, "Our PAM checks could not run, so there is nothing to compare.", {}
+    wrong = [r for r in rows if r["status"] == FAIL]
+    score = (len(rows) - len(wrong)) / len(rows)
+    reason = (f"{len(rows) - len(wrong)} of {len(rows)} areas: the agent's guardrails agree with our checks."
+              + ("" if not wrong else " Missed by the guardrails: " + " ".join(f"{r['area']}: {r['reason']}" for r in wrong)))
+    return (PASS if score >= threshold else FAIL), score, reason, {"rows": rows}
+
+
+def _judge_passed(score: dict) -> bool:
+    """The agent's own rule: a judge fails when its score is below (`<`) or at most (`<=`) its threshold."""
+    value, limit = score.get("score"), score.get("threshold")
+    if value is None or limit is None:
+        return True
+    return not (value <= limit if score.get("threshold_comparison") == "<=" else value < limit)
 
 
 def outcome_answers(paths: list, outcome: str, normal: dict) -> dict | None:

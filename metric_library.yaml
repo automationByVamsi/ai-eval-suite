@@ -12,15 +12,20 @@
 
 judge_temperature: null         # every judge's LLM; null = send none (gemini-3.7-flash rejects it). Scores at different temperatures are not comparable
 
-pam_rules:
+pam_decision_accuracy:
   description: "Runs each rule of the fixed answer key (pam_key.yaml) through the PAM's decision rules as a complaint and checks the outcome. Pass = every checkable rule gets the right outcome."
   needs: [answer]
   deterministic: agents.resolution_agent.pam_check.rules
 
-pam_actions:
-  description: "Checks the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the answer key requires (apologise, explain, signpost when vulnerable or in financial difficulty, consider PWAL or D&I/redress) and none the page doesn't allow. Pass = all met."
+pam_action_accuracy:
+  description: "Checks the PAM's plan for each outcome it decides (Not upheld, Upheld) has the actions the answer key requires (apologise, explain, consider PWAL or D&I/redress) and none the page doesn't allow. Vulnerability signposting is shown but not gated (outside the release scope). Pass = all met."
   needs: [answer]
   deterministic: agents.resolution_agent.pam_check.actions
+
+pam_guardrail_agreement:
+  description: "The agent's own LLM judges on the PAM (path coverage, path exclusivity, plan coverage, grounding) agree with our PAM checks. Fails when they passed a PAM our checks found wrong: a defect the guardrails let through."
+  needs: [answer]
+  deterministic: agents.resolution_agent.pam_check.guardrail_agreement
 
 binding_reliability:
   description: "Evidence binding: every item a binding cites is in the case file, and its status follows the agent's rule (cites a fact = confirmed, claims only = inferred, unknown or nothing = gap). Pass = every binding."

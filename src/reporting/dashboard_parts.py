@@ -122,8 +122,9 @@ def first_issue(case: CaseResult) -> str:
     return ""
 
 
-LABELS = {"pam_rules": "Decision rules check",
-          "pam_actions": "Actions check",
+LABELS = {"pam_decision_accuracy": "PAM decision accuracy",
+          "pam_action_accuracy": "PAM action accuracy",
+          "pam_guardrail_agreement": "Agent guardrails agree",
           "binding_reliability": "Evidence & status reliability",
           "binding_confirmed": "Confirmed value correctness",
           "binding_missed_evidence": "Missed evidence",

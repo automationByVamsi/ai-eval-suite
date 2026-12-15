@@ -3,5 +3,8 @@
   "description": "NC10012519: positive scenario; no balance at the decline in the data, so funds is asked, standalone Resolution Agent case run.",
   "input": {
     "complaint_reference": "NC10012519"
+  },
+  "metadata": {
+    "release": true
   }
 }

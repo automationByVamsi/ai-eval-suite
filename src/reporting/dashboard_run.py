@@ -83,7 +83,7 @@ def show_header(run: Run, stats: dict) -> None:
 
 def show_overview(run: Run, stats: dict, summary: list[dict], consistency_rows: list[dict]) -> None:
     """Draw the Overview tab: KPIs, targets, consistency, scoreboards and cases needing attention."""
-    if {"pam_rules", "pam_actions", *BINDING_METRICS} & set(run.metrics):
+    if {"pam_decision_accuracy", "pam_action_accuracy", "pam_guardrail_agreement", *BINDING_METRICS} & set(run.metrics):
         html(f"<style>{PAM_CSS}</style>" + run_summary_html(run.cases) + binding_summary_html(run.cases))
         show_needs_attention(run)
         return

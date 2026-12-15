@@ -66,6 +66,9 @@ rules:
 # What the PAM must plan for each decided outcome (page 45907: "Complaint outcome - mandatory communications",
 # "Supporting vulnerable customers", "Complaint is not upheld", "Complaint is upheld"). Drop to BAU hands the
 # case back, so it has no actions to check. FOS signposting has no Domain Pack action type, so it isn't checked.
+# Outside the release scope (vulnerability and financial difficulty): still checked and shown, never fails a case.
+report_only: [signpost_vulnerable]
+
 actions:
   not_upheld:
     always: [apologise, explain_outcome]

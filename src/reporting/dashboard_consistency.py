@@ -49,7 +49,8 @@ def show_case(row: dict, reps: list[CaseResult], spec: dict) -> None:
     with st.expander(title, icon=":material/check_circle:" if ok else ":material/cancel:", expanded=not ok):
         html(f'<div class="question">{ui.esc(reps[0].question or "-")}</div>')
         show_stats_line(row, spec)
-        if pam := pam_consistency_html(reps) or binding_consistency_html(reps):    # Resolution Agent: what changed between runs
+        from src.reporting.html_report import _join_sections
+        if pam := _join_sections(pam_consistency_html(reps), binding_consistency_html(reps)):    # Resolution Agent: what changed between runs
             html(f"<style>{PAM_CONSISTENCY_CSS}</style>{pam}")
             show_each_run(reps, "Each run's full output")
             return

@@ -71,8 +71,8 @@ each run's PAM with a fixed answer key, `pam_key.yaml` (Athena page 45907, treat
 
 | Check | What it does | Pass |
 | --- | --- | --- |
-| `pam_rules` (Decision rules check) | Runs each of the key's 9 rules through the PAM as a complaint: the normal in-scope answers plus the rule's own. Rules 1–5 are run with and without enough money | Every checkable rule gets the right outcome (two outcomes or none is a fail) |
-| `pam_actions` (Actions check) | Checks the PAM's plan for Not upheld and for Upheld: apologise and explain always, signpost when vulnerable or in financial difficulty, consider PWAL (Not upheld) or D&I, redress and a feedback ticket (Upheld), and nothing the page allows only for the other outcome. Drop to BAU has no actions | Every action rule met |
+| `pam_decision_accuracy` (Decision rules check) | Runs each of the key's 9 rules through the PAM as a complaint: the normal in-scope answers plus the rule's own. Rules 1–5 are run with and without enough money | Every checkable rule gets the right outcome (two outcomes or none is a fail) |
+| `pam_action_accuracy` (Actions check) | Checks the PAM's plan for Not upheld and for Upheld: apologise and explain always, signpost when vulnerable or in financial difficulty, consider PWAL (Not upheld) or D&I, redress and a feedback ticket (Upheld), and nothing the page allows only for the other outcome. Drop to BAU has no actions | Every action rule met |
 
 - Rule 6 (successful retry) is reported as not checkable: the Domain Pack has no question for it.
 - A question the PAM made up (e.g. `bank_error_identified`) is answered "no" and shown as an assumption.
@@ -120,3 +120,25 @@ make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1    # consistency
 make run AGENT=resolution_agent SUITE=binding OFFLINE=1          # replay saved traces
 make binding-calibrate                                           # the judge on known answers
 ```
+
+## Release run: PAM and evidence binding in one report
+
+```sh
+make run AGENT=resolution_agent SUITE=release JUDGES=1 OFFLINE=1   # replay the 11 positive traces (TC_POS_01-11)
+make run AGENT=resolution_agent SUITE=release JUDGES=1             # live
+```
+
+| Area | Metric | How | Catches |
+|---|---|---|---|
+| PAM | `pam_decision_accuracy` | Code, CJM answer key (page 45907) | A wrong or missing decision route (e.g. no service -> BAU path) |
+| PAM | `pam_action_accuracy` | Code, answer key | Required actions missing or forbidden ones planned for an outcome. Vulnerability signposting is shown, not gated (outside the release scope) |
+| PAM | `pam_guardrail_agreement` | Code: the agent's own LLM judges (`procedure_judge_trace`) vs our checks | A wrong PAM the agent's guardrails passed |
+| Binding | `binding_reliability` | Code | Citations that don't exist; status that doesn't follow what is cited |
+| Binding | `binding_confirmed` | Code for figures + blind LLM judge | A confirmed (not asked) value the facts don't prove |
+| Binding | `binding_missed_evidence` | Code for figures + blind LLM judge | The colleague asked for something Fact Find / Analysis already settle (facts only, never the verbatim) |
+| Binding | `binding_rationale` | LLM judge (quote checked) | A rationale that says more than its cited items |
+| Binding | `binding_questions` | Code | A confirmed value asked again |
+
+No LLM judge re-grades the PAM: the agent already runs five (grounding, path exclusivity, path coverage, plan
+coverage, predicate necessity). We check it independently against the answer key and measure how often those
+guardrails miss.
