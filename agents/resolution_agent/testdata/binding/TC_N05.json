@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_N05",
+  "description": "NC10012532: N05 CPA block: funds sufficient (confirmed from data); CPA hedged, so asked.",
+  "input": {
+    "complaint_reference": "NC10012532"
+  }
+}

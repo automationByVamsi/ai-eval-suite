@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_N03",
+  "description": "NC10012530: N03 bank service complaint; decline code 58, funds short (confirmed from data).",
+  "input": {
+    "complaint_reference": "NC10012530"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_N04",
+  "description": "NC10012531: N04 decline code 038 (not 58/59) confirmed from data, not asked; goes to BAU.",
+  "input": {
+    "complaint_reference": "NC10012531"
+  }
+}

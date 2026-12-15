@@ -35,11 +35,17 @@ metrics:
   binding_confirmed:
     threshold: 1.0
     answer: evidence_binding
+  binding_used_data:
+    threshold: 1.0
+    answer: evidence_binding
+  binding_questions:
+    threshold: 1.0
+    answer: evidence_binding
 
 # REPS > 1: a case is consistent when its checks (PAM or binding) pass in every run. The report also shows, rule by
 # rule, what the PAM decided in each run, and for binding each fact's value and status per run (watched, not gated).
 consistency:
-  all_pass: [pam_rules, pam_actions, binding_reliability, binding_confirmed]
+  all_pass: [pam_rules, pam_actions, binding_reliability, binding_confirmed, binding_used_data, binding_questions]
   report: [athena_pages, binding_facts]
 
 suites:
@@ -51,7 +57,7 @@ suites:
   # Evidence binding: make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1 (JUDGES=0: figures only)
   binding:
     testdata: testdata/binding
-    metrics: [binding_reliability, binding_confirmed]
+    metrics: [binding_reliability, binding_confirmed, binding_used_data, binding_questions]
     checks: none
     traces: binding
   sanity:

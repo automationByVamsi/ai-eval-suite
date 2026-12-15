@@ -13,9 +13,10 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult
 from src.reporting import dashboard_parts as ui
 
 RELIABILITY, CONFIRMED = "binding_reliability", "binding_confirmed"
-BINDING_METRICS = (RELIABILITY, CONFIRMED)
+USED_DATA, QUESTIONS = "binding_used_data", "binding_questions"
+BINDING_METRICS = (RELIABILITY, CONFIRMED, USED_DATA, QUESTIONS)
 ACRONYMS = {"cpa": "CPA", "pwal": "PWAL", "bau": "BAU", "dni": "D&I"}
-STATUS_WORDS = {"confirmed": "Confirmed (not asked)", "inferred": "Inferred (asked)", "gap": "Gap (asked)",
+STATUS_WORDS = {"confirmed": "Confirmed (not asked)", "inferred": "Inferred (asked if it decides)", "gap": "Gap (asked if it decides)",
                 "human_provided": "Colleague's answer"}
 
 
@@ -45,12 +46,13 @@ def binding_verdict(results: list) -> dict | None:
     errors = [r.reason for r in found.values() if r.status == ERROR]
     if problems:
         status = FAIL
-        headline = f"❌ FAIL: {len(problems)} binding{'s' * (len(problems) != 1)} not backed by the case file."
+        headline = f"❌ FAIL: {len(problems)} binding problem{'s' * (len(problems) != 1)} (see the facts table)."
     elif errors:
         status, headline, problems = ERROR, f"⚠️ NOT FULLY CHECKED: {errors[0]}", errors[:1]
     elif any(r.status == PASS for r in found.values()):
         status = PASS
-        headline = "✅ PASS: every binding cites real items, and every confirmed value is proven by its facts."
+        headline = ("✅ PASS: every binding cites real items, every confirmed value is proven, the case file's figures "
+                    "are used and nothing confirmed is asked again.")
     else:
         status = ERROR
         why = next((r.reason for r in found.values() if r.reason), "the checks could not run.")
@@ -70,14 +72,20 @@ def binding_case_html(results: list, view: Any = None) -> str:
     rel = {r["slot"]: r for r in (found.get(RELIABILITY).details.get("rows") or [])} if RELIABILITY in found else {}
     conf_result = found.get(CONFIRMED)
     conf = {r["slot"]: r for r in (conf_result.details.get("rows") or [])} if conf_result else {}
+    extra: dict = {}                                       # binding_used_data / binding_questions failures, by fact
+    for name in (USED_DATA, QUESTIONS):
+        for row in (found[name].details.get("rows") or []) if name in found else []:
+            extra.setdefault(row["slot"], []).append(row)
     bindings = (view or {}).get("bindings") if isinstance(view, dict) else None
     if not bindings:
         bindings = [{"slot_id": s, "value": r.get("value"), "status": r.get("agent_status"), "support": r.get("support")}
                     for s, r in rel.items()]
     if bindings:
         out.append('<div class="pr-note">One row per fact the PAM needs. Only <b>confirmed</b> values skip the '
-                   "colleague's question, so only those must be proven; gaps and inferred values are asked.</div>")
-        out.append(_facts_table(bindings, rel, conf))
+                   "colleague's question, so they must be proven and not asked again. Gaps and inferred values are "
+                   "asked when they can still change the outcome; a gap the case file's figures already answer is a "
+                   "fail.</div>")
+        out.append(_facts_table(bindings, rel, conf, extra))
     details = conf_result.details if conf_result else {}
     if details.get("intake_notes"):
         out.append('<div class="pr-note"><b>Case intake:</b> ' + " ".join(ui.esc(n) for n in details["intake_notes"])
@@ -88,7 +96,7 @@ def binding_case_html(results: list, view: Any = None) -> str:
     return "".join(out)
 
 
-def _facts_table(bindings: list, rel: dict, conf: dict) -> str:
+def _facts_table(bindings: list, rel: dict, conf: dict, extra: dict | None = None) -> str:
     body = []
     for b in bindings:
         if not isinstance(b, dict):
@@ -96,6 +104,7 @@ def _facts_table(bindings: list, rel: dict, conf: dict) -> str:
         slot, status = b.get("slot_id"), b.get("status")
         r, c = rel.get(slot) or {}, conf.get(slot)
         problems = [x for x in (r if r.get("status") == FAIL else {}, c if c and c.get("status") == FAIL else {}) if x]
+        problems += [x for x in (extra or {}).get(slot) or [] if x.get("status") == FAIL]
         if problems:
             cls, result = "pr-no", " ".join(p["reason"] for p in problems)
             fault = next((p.get("fault") for p in problems if p.get("fault")), "")

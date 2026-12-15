@@ -90,7 +90,7 @@ With `REPS` > 1, the Consistency tab shows each run's verdict and, rule by rule,
 
 Before asking the colleague anything, the agent fills in each fact the PAM needs from the case data (the
 `case_adjudication_model` bindings). A **confirmed** value is not asked, so it must be proven; a gap or an inferred
-value is always asked, so it is safe. There is **no answer key**: every binding is checked against the case file the
+value is asked when it can still change the outcome, so it is safe. There is **no answer key**: every binding is checked against the case file the
 agent itself had (`accepted_case`), so the checks work for any case, any number of facts and facts the PAM made up.
 Code: `binding_check.py` (the parser builds the `evidence_binding` field).
 
@@ -98,6 +98,8 @@ Code: `binding_check.py` (the parser builds the `evidence_binding` field).
 | --- | --- | --- | --- |
 | `binding_reliability` (Evidence & status reliability) | Every cited item is in the case file, and the status follows the agent's rule: a cited fact → confirmed, claims only → inferred, unknown / a cited gap / nothing → gap. Colleague answers are skipped | Code | Every binding |
 | `binding_confirmed` (Confirmed value correctness) | Every confirmed value is proven by the facts it cites | Code for figures (decline code, balance at the decline vs amount, card type); otherwise a **blind** LLM judge | Every confirmed value |
+| `binding_used_data` (Case file figures used) | A fact the case file settles with a figure (decline code, card type, balance vs amount) is confirmed, not left as a gap and asked | Code | Every such fact |
+| `binding_questions` (Confirmed values not asked again) | No confirmed value appears in the questionnaire | Code | Every confirmed value |
 | Consistency (REPS > 1) | Each fact's value and status in every run; rows that change are tinted | Code | Watched, not gated |
 
 - **The judge never sees the agent's value, status or rationale.** It reads the cited facts and the fact's Domain
@@ -112,7 +114,7 @@ Code: `binding_check.py` (the parser builds the `evidence_binding` field).
 - Each failure is labelled **Binder** or **Intake** (e.g. two payment facts sharing one transaction ID).
 
 ```sh
-make run AGENT=resolution_agent SUITE=binding JUDGES=1           # live, E01–E05, N01, N02
+make run AGENT=resolution_agent SUITE=binding JUDGES=1           # live, E01–E05, N01–N05
 make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1    # consistency
 make run AGENT=resolution_agent SUITE=binding OFFLINE=1          # replay saved traces
 make binding-calibrate                                           # the judge on known answers

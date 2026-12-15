@@ -307,3 +307,63 @@ def test_consistency_tints_a_fact_that_changes_between_runs():
 
 def test_not_a_binding_case_gives_nothing():
     assert binding_case_html([]) == "" and binding_verdict([]) is None and binding_consistency_html([]) == ""
+
+
+# --- binding_used_data: figures in the case file are used, not put to the colleague ---------------------------
+
+def test_used_data_passes_when_the_figure_facts_are_confirmed():
+    status, score, reason, _ = run(bc.used_data)
+    assert status == PASS and score == 1.0 and "3 of 3" in reason
+
+
+@pytest.mark.parametrize("slot", ["debit_card_used", "debit_card_decline_code", "sufficient_funds_at_time_of_decline"])
+def test_used_data_fails_a_figure_fact_left_as_a_gap(slot):
+    status, _, reason, details = run(bc.used_data, with_binding(slot, b(slot, "unknown", "gap")))
+    assert status == FAIL and details["rows"][0]["slot"] == slot and "colleague is asked" in reason
+
+
+def test_used_data_skips_when_the_balance_is_missing():
+    case = copy.deepcopy(CASE)                             # E01-E03: balance history missing -> funds stays a gap
+    case["derived"][0]["figures"].pop("Available balance")
+    case["envelope"]["analysis"]["cards"][1]["evidence"]["tables"][0]["rows"][0].pop("balance_at_time_of_decline")
+    bindings = with_binding("sufficient_funds_at_time_of_decline", b("sufficient_funds_at_time_of_decline", "unknown", "gap"))
+    status, _, reason, _ = run(bc.used_data, bindings, case)
+    assert status == PASS and "2 of 2" in reason
+
+
+# --- binding_questions: nothing confirmed is asked again -----------------------------------------------------
+
+def view_asking(*keys, bindings=GOOD):
+    v = view(bindings)
+    v["asked"] = list(keys)
+    return {"answer": v}
+
+
+def test_questions_pass_when_only_open_facts_are_asked():
+    status, score, _, _ = bc.questions(view_asking("third_party_complaint", "service_complaint", "pwal_amount"), 1.0)
+    assert status == PASS and score == 1.0
+
+
+def test_questions_fail_when_a_confirmed_value_is_asked():
+    status, _, reason, details = bc.questions(view_asking("debit_card_decline_code", "service_complaint"), 1.0)
+    assert status == FAIL and details["rows"][0]["slot"] == "debit_card_decline_code" and "decline code" in reason
+
+
+def test_questions_skip_without_a_questionnaire():
+    assert bc.questions({"answer": view()}, 1.0)[0] == SKIP      # binding_view without questions -> asked None
+
+
+def test_view_reads_the_question_keys():
+    v = bc.binding_view(CASE, {"bindings": GOOD}, PACK, None, [{"key": "service_complaint"}, {"key": "pwal_amount"}])
+    assert v["asked"] == ["service_complaint", "pwal_amount"]
+
+
+def test_report_shows_a_used_data_failure_in_the_facts_table():
+    bindings = with_binding("debit_card_decline_code", b("debit_card_decline_code", "unknown", "gap"))
+    values = {"answer": view(bindings)}
+    results = []
+    for name, fn in [("binding_reliability", bc.reliability), ("binding_used_data", bc.used_data)]:
+        status, score, reason, details = fn(values, 1.0)
+        results.append(Result(name=name, kind="judge", status=status, reason=reason, score=score, details=details))
+    html = binding_case_html(results, values["answer"])
+    assert "colleague is asked" in html and binding_verdict(results)["status"] == FAIL

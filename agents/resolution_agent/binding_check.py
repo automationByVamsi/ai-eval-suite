@@ -10,10 +10,14 @@ binding_confirmed (Python + blind LLM judge): every CONFIRMED value is proven by
     a blind judge (it never sees the agent's value, status or rationale) reads the cited facts and says what they
     establish, with a quote that Python checks. Anything but "supported" fails; an unclear judge is an ERROR,
     never a pass. Without judges (JUDGES=0) those values are SKIP.
+binding_used_data (deterministic): a fact the case file proves with a figure (decline code, payment method, balance
+    at the decline vs amount) is confirmed, not left as a gap or inferred and so put to the colleague.
+binding_questions (deterministic): no confirmed value is asked again in the questionnaire. (The reverse is not a
+    rule: a gap is asked only when it can still change the outcome.)
 Consistency across REPS is shown in the report (binding_report.py), not gated.
 
-Gaps are never failed: a gap is always safe, the colleague is asked. Inferred values aren't scored either: the
-agent treats them as unknown and asks.
+A gap is safe for the customer (the colleague decides), so only binding_used_data looks at gaps, and only where
+the figures in the case file already answer them.
 """
 
 from __future__ import annotations
@@ -41,10 +45,10 @@ EQUAL_BALANCE_IS_ENOUGH = True     # a balance equal to the payment is enough mo
 
 # --- the case file the binder saw -------------------------------------------------------------------
 
-def binding_view(case: Any, cam: Any, pack: Any = None, pam: Any = None) -> Optional[dict]:
-    """What the checks need from a trace: the bindings, every citable item and each fact's definition.
-    None when the trace has no bindings (e.g. the agent failed before binding)."""
-    case, cam, pack, pam = (_json(x) for x in (case, cam, pack, pam))
+def binding_view(case: Any, cam: Any, pack: Any = None, pam: Any = None, questions: Any = None) -> Optional[dict]:
+    """What the checks need from a trace: the bindings, every citable item, each fact's definition and the keys the
+    questionnaire asks (None = no questionnaire in the trace). None when the trace has no bindings."""
+    case, cam, pack, pam, questions = (_json(x) for x in (case, cam, pack, pam, questions))
     if not isinstance(case, dict) or not isinstance(cam, dict) or not isinstance(cam.get("bindings"), list):
         return None
     predicates = {}
@@ -56,8 +60,10 @@ def binding_view(case: Any, cam: Any, pack: Any = None, pam: Any = None) -> Opti
             predicates[spec["key"]] = {"value_type": spec.get("value_type") or "boolean",
                                        "enum_values": spec.get("enum_values"),
                                        "description": spec.get("description"), "made_up": True}
+    asked = ([q["key"] for q in questions if isinstance(q, dict) and q.get("key")]
+             if isinstance(questions, list) else None)
     return {"case_id": cam.get("case_id"), "bindings": cam["bindings"], "items": case_items(case),
-            "predicates": predicates}
+            "predicates": predicates, "asked": asked}
 
 
 def case_items(case: dict) -> dict[str, dict]:
@@ -224,21 +230,18 @@ def python_check(slot: str, value: Any, facts: dict) -> Optional[tuple[str, str,
     return check(value, facts) if check and facts else None
 
 
-def _decline_code(value: Any, facts: dict):
-    codes = {}
+def _codes(facts: dict) -> dict[str, str]:
+    """{decline code: first item citing it} from the facts' figures and complaint rows."""
+    codes: dict[str, str] = {}
     for sid, item in facts.items():
         for code in [_figure(item, "decline code")] + [r.get("decline_code") for r in item.get("rows") or []]:
             if code not in (None, ""):
                 codes.setdefault(norm(code), sid)
-    if not codes:
-        return None
-    if set(codes) == {norm(value)}:
-        return SUPPORTED, f"{_cite(codes[norm(value)])} gives decline code {value}.", ""
-    found = ", ".join(sorted(codes))
-    return CONTRADICTED, f"The cited facts give decline code {found}, not {value}.", ""
+    return codes
 
 
-def _funds(value: Any, facts: dict):
+def _pairs(facts: dict) -> list[tuple[str, float, float]]:
+    """(item, amount, balance at the decline) for every payment in the facts with both figures."""
     pairs = []
     for sid, item in facts.items():
         amount, balance = money(_figure(item, "amount")), money(_figure(item, "balance"))
@@ -248,6 +251,48 @@ def _funds(value: Any, facts: dict):
             amount, balance = money(r.get("amount")), money(r.get("balance_at_time_of_decline"))
             if amount is not None and balance is not None:
                 pairs.append((sid, amount, balance))
+    return pairs
+
+
+def _methods(facts: dict) -> set[str]:
+    methods = set()
+    for item in facts.values():
+        methods |= {str(r.get("payment_method")).upper() for r in item.get("rows") or [] if r.get("payment_method")}
+        if re.search(r"\bdebit card\b", item.get("text") or "", re.I):
+            methods.add("DEB")
+    return methods
+
+
+def data_value(slot: str, facts: dict) -> Optional[tuple[Any, str]]:
+    """(value, where) when the facts' figures settle `slot` on their own, else None (no figure, or they disagree)."""
+    if slot == "debit_card_decline_code":
+        codes = _codes(facts)
+        return (next(iter(codes)), _cite(next(iter(codes.values())))) if len(codes) == 1 else None
+    if slot == "sufficient_funds_at_time_of_decline":
+        pairs = _pairs(facts)
+        enough = {(b >= a) if EQUAL_BALANCE_IS_ENOUGH else (b > a) for _, a, b in pairs}
+        if len(enough) != 1:
+            return None
+        sid, a, b = pairs[0]
+        return enough.pop(), f"balance £{b:,.2f} against £{a:,.2f} ({_cite(sid)})"
+    if slot == "debit_card_used":
+        methods = _methods(facts)
+        return ("DEB" in methods, "payment method " + ", ".join(sorted(methods))) if methods else None
+    return None
+
+
+def _decline_code(value: Any, facts: dict):
+    codes = _codes(facts)
+    if not codes:
+        return None
+    if set(codes) == {norm(value)}:
+        return SUPPORTED, f"{_cite(codes[norm(value)])} gives decline code {value}.", ""
+    found = ", ".join(sorted(codes))
+    return CONTRADICTED, f"The cited facts give decline code {found}, not {value}.", ""
+
+
+def _funds(value: Any, facts: dict):
+    pairs = _pairs(facts)
     if not pairs:
         return None
     expected = {(b >= a) if EQUAL_BALANCE_IS_ENOUGH else (b > a) for _, a, b in pairs}
@@ -263,11 +308,7 @@ def _funds(value: Any, facts: dict):
 
 
 def _debit_card(value: Any, facts: dict):
-    methods = set()
-    for item in facts.values():
-        methods |= {str(r.get("payment_method")).upper() for r in item.get("rows") or [] if r.get("payment_method")}
-        if re.search(r"\bdebit card\b", item.get("text") or "", re.I):
-            methods.add("DEB")
+    methods = _methods(facts)
     if not methods:
         return None
     debit = "DEB" in methods
@@ -275,6 +316,61 @@ def _debit_card(value: Any, facts: dict):
     if norm(value) == norm(debit):
         return SUPPORTED, f"The cited facts show payment method {shown}.", ""
     return CONTRADICTED, f"The cited facts show payment method {shown}.", ""
+
+
+# --- binding_used_data -----------------------------------------------------------------------------
+
+def used_data(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
+    """A fact whose figure is in the case file is confirmed, not left to the colleague (gap / inferred)."""
+    view = values.get("answer")
+    if not isinstance(view, dict) or not view.get("bindings"):
+        return ERROR, None, "The trace has no evidence bindings.", {}
+    facts = {sid: item for sid, item in view["items"].items() if item["kind"] == FACT}
+    rows = []
+    for b in view["bindings"]:
+        if not isinstance(b, dict) or b.get("status") not in ("gap", "inferred"):
+            continue
+        found = data_value(str(b.get("slot_id")), facts)
+        if found is None:
+            continue
+        value, where = found
+        rows.append({"slot": b.get("slot_id"), "value": b.get("value"), "agent_status": b.get("status"),
+                     "status": FAIL, "data_value": value,
+                     "reason": f"The case file shows {words(b.get('slot_id'))} = {norm(value)} ({where}), but it is "
+                               f"left as {b.get('status')}, so the colleague is asked."})
+    checked = sum(1 for b in view["bindings"] if isinstance(b, dict)
+                  and data_value(str(b.get("slot_id")), facts) is not None)
+    if not checked:
+        return SKIP, None, "The case file has no figures that settle a fact on their own.", {"rows": rows}
+    score = (checked - len(rows)) / checked
+    reason = f"{checked - len(rows)} of {checked} facts the figures settle are confirmed, not asked."
+    if rows:
+        reason += " " + " ".join(f"{words(r['slot'])}: {r['reason']}" for r in rows)
+    return (PASS if score >= threshold else FAIL), score, reason, {"rows": rows}
+
+
+# --- binding_questions ------------------------------------------------------------------------------
+
+def questions(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
+    """No confirmed value is asked again in the questionnaire."""
+    view = values.get("answer")
+    if not isinstance(view, dict) or not view.get("bindings"):
+        return ERROR, None, "The trace has no evidence bindings.", {}
+    if view.get("asked") is None:
+        return SKIP, None, "The trace has no questionnaire.", {}
+    asked = set(view["asked"])
+    confirmed = [b for b in view["bindings"] if isinstance(b, dict) and b.get("status") == "confirmed"
+                 and not is_unknown(b.get("value"))]
+    if not confirmed:
+        return SKIP, None, "Nothing was confirmed, so there is nothing that must not be asked.", {}
+    rows = [{"slot": b.get("slot_id"), "value": b.get("value"), "agent_status": "confirmed", "status": FAIL,
+             "reason": "Confirmed from the case file but still asked in the questionnaire."}
+            for b in confirmed if b.get("slot_id") in asked]
+    score = (len(confirmed) - len(rows)) / len(confirmed)
+    reason = f"{len(confirmed) - len(rows)} of {len(confirmed)} confirmed values are not asked again."
+    if rows:
+        reason += " Asked anyway: " + ", ".join(words(r["slot"]) for r in rows) + "."
+    return (PASS if score >= threshold else FAIL), score, reason, {"rows": rows, "asked": sorted(asked)}
 
 
 # --- the blind judge ------------------------------------------------------------------------------

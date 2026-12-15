@@ -131,8 +131,10 @@ Actions per outcome:
 ### 3.1 What can go wrong, and what matters
 
 A **confirmed** value is **not asked**, so a wrong confirm skips a question and the decision rests on weak evidence.
-That is the only way binding can harm a customer. A gap is always safe, because the colleague is asked. An
-inferred value is asked anyway.
+That is the only way binding can harm a customer. A gap or an inferred value is safe: it is asked whenever it can
+still change the outcome (a gap that can't, such as the CPA block when funds were short, is not asked). Two cheaper
+faults are also gated, because colleagues see them: a figure in the case file left as a gap and asked, and a
+confirmed value asked again.
 
 | Risk | Example | Harm |
 |---|---|---|
@@ -156,7 +158,9 @@ facts) and the bindings. Whether the evidence itself is right belongs to the ups
 |---|---|---|---|
 | 1 | `binding_reliability`, **Evidence & status reliability** | **Code.** Every cited id exists in `accepted_case`. The status follows the agent's own rule from the kinds of the cited items: a fact → confirmed, claims only → inferred, unknown / a gap cited / nothing → gap. Colleague answers are skipped | **Gate** (threshold 1.0). Catches agent code regressions |
 | 2 | `binding_confirmed`, **Confirmed value correctness** | Only for **confirmed** values. **Code for figures:** decline code (the "Decline code" figure or the card's complaint rows); funds (balance at the decline ≥ amount, equal = enough); debit card (DEB / "debit card"). **Otherwise a blind LLM judge** (CorteX) | **Gate** (0 wrong allowed) |
-| 3 | **Binding consistency** | **Code.** Each fact's value and status across REPS; rows that change are tinted in the Consistency tab (`binding_facts` in `consistency.report`) | **Watch**, not gated |
+| 3 | `binding_used_data`, **Case file figures used** | **Code.** A fact the case file settles with a figure (decline code, payment method, balance at the decline vs amount) must be confirmed, not left as a gap or inferred. Skipped when the figure is missing (e.g. no balance history) | **Gate** (threshold 1.0) |
+| 4 | `binding_questions`, **Confirmed values not asked again** | **Code.** No confirmed slot appears in the questionnaire (`resolution_agent_result.questions`). The reverse isn't checked: a gap is asked only when it can still change the outcome | **Gate** (threshold 1.0) |
+| 5 | **Binding consistency** | **Code.** Each fact's value and status across REPS; rows that change are tinted in the Consistency tab (`binding_facts` in `consistency.report`) | **Watch**, not gated |
 
 ### 3.4 How the judge is kept honest
 
@@ -186,7 +190,7 @@ are claims. `gap:N` is a gap. **VERIFY against `case.py` once** if the agent cha
 | Money amounts (PWAL, redress, D&I) | the colleague always enters them |
 | Colleague answers | code just copies them |
 | Coverage % / an overall "binding accuracy" % | coverage is 100% by design; an overall % hides the one harmful error |
-| Missed confirms | they only cost an extra question; add later if question counts matter |
+| Missed confirms beyond figures (e.g. a third-party mandate in support needs) | needs a judge per slot; raised as a finding (N02), not gated |
 
 ### 3.7 Fault labels
 

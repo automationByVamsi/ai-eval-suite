@@ -33,6 +33,16 @@ binding_confirmed:
   needs: [answer]
   deterministic: agents.resolution_agent.binding_check.confirmed
 
+binding_used_data:
+  description: "Evidence binding: a fact the case file settles with a figure (decline code, payment method, balance at the decline vs amount) is confirmed, not left as a gap and asked. Pass = no such fact put to the colleague."
+  needs: [answer]
+  deterministic: agents.resolution_agent.binding_check.used_data
+
+binding_questions:
+  description: "Evidence binding: no value confirmed from the case file is asked again in the questionnaire. Pass = none asked."
+  needs: [answer]
+  deterministic: agents.resolution_agent.binding_check.questions
+
 relevance:
   description: "Does the answer address the question that was asked?"
   needs: [question, answer]

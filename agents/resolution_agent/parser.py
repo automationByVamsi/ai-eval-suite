@@ -8,8 +8,10 @@ from src.utils.adk_trace import state
 
 def parse(trace, case):
     out = {}
+    result = _json(state(trace, "resolution_agent_result")) or _json(state(trace, "resolution_request"))
     view = binding_view(state(trace, "accepted_case"), state(trace, "case_adjudication_model"),
-                        state(trace, "domain_pack"), state(trace, "procedure_application_model"))
+                        state(trace, "domain_pack"), state(trace, "procedure_application_model"),
+                        result.get("questions") if isinstance(result, dict) else None)
     if view:
         out["evidence_binding"] = view
         # one line per fact, for the Consistency tab ("slot: value (status)")

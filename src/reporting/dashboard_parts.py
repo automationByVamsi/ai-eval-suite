@@ -125,7 +125,9 @@ def first_issue(case: CaseResult) -> str:
 LABELS = {"pam_rules": "Decision rules check",
           "pam_actions": "Actions check",
           "binding_reliability": "Evidence & status reliability",
-          "binding_confirmed": "Confirmed value correctness"}
+          "binding_confirmed": "Confirmed value correctness",
+          "binding_used_data": "Case file figures used",
+          "binding_questions": "Confirmed values not asked again"}
 
 
 def label(name: str) -> str:
