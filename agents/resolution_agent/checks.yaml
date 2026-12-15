@@ -14,6 +14,10 @@ checks:
       field: question_labels
       patterns: ['\b[a-z]+_[a-z_]+\b', '\bP\d+\b', '\b(payment|reason|claim|gap|recurrence):\d+\b', '@']
 
+  binding:                    # the evidence binding is well formed (per-fact correctness is the binding metrics)
+    citations_valid_and_status_matches: {type: not_matches, field: binding_citation_problems, patterns: [".+"]}
+    confirmed_values_not_asked_again:   {type: not_matches, field: confirmed_values_asked, patterns: [".+"]}
+
   guardrails:                 # the agent's own judges' confidence (watched, never fails a case)
     guardrail_confidence_not_low: {type: one_of, field: guardrail_confidence, values: [HIGH, MEDIUM], diagnostic: true}
 

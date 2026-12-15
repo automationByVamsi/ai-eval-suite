@@ -128,17 +128,19 @@ make run AGENT=resolution_agent SUITE=release JUDGES=1 OFFLINE=1   # replay the 
 make run AGENT=resolution_agent SUITE=release JUDGES=1             # live
 ```
 
-| Area | Metric | How | Catches |
-|---|---|---|---|
-| PAM | `pam_decision_accuracy` | Code, CJM answer key (page 45907) | A wrong or missing decision route (e.g. no service -> BAU path) |
-| PAM | `pam_action_accuracy` | Code, answer key | Required actions missing or forbidden ones planned for an outcome. Vulnerability signposting is shown, not gated (outside the release scope) |
-| PAM | `pam_guardrail_agreement` | Code: the agent's own LLM judges (`procedure_judge_trace`) vs our checks | A wrong PAM the agent's guardrails passed |
-| Binding | `binding_reliability` | Code | Citations that don't exist; status that doesn't follow what is cited |
-| Binding | `binding_confirmed` | Code for figures + blind LLM judge | A confirmed (not asked) value the facts don't prove |
-| Binding | `binding_missed_evidence` | Code for figures + blind LLM judge | The colleague asked for something Fact Find / Analysis already settle (facts only, never the verbatim) |
-| Binding | `binding_rationale` | LLM judge (quote checked) | A rationale that says more than its cited items |
-| Binding | `binding_questions` | Code | A confirmed value asked again |
+**Evaluation metrics** (scored per rule or per fact; every one must pass):
 
-No LLM judge re-grades the PAM: the agent already runs five (grounding, path exclusivity, path coverage, plan
-coverage, predicate necessity). We check it independently against the answer key and measure how often those
-guardrails miss.
+| Metric | Measures | How |
+|---|---|---|
+| Decision accuracy (PAM) | Every decision route matches the CJM rules for page 45907 | Code, answer key |
+| Action accuracy (PAM) | Each outcome plans the required actions and none the page forbids | Code, answer key |
+| Confirmed facts proven | A fact the agent confirmed (so did not ask) is proven by the evidence it cites | Code for figures + blind LLM judge |
+| Missed evidence | The colleague is not asked for something Fact Find or Analysis already settle | Code for figures + blind LLM judge |
+| Rationale faithfulness | The reason shown for a confirmed fact says only what its evidence says | LLM judge, quote checked |
+
+**Deterministic checks:** output (PAM built, evidence bound, no error, known stopping step), binding (citations
+valid and status matches, confirmed facts not asked again), questionnaire (1-30 questions, no internal ids),
+guardrails (the agent's own judge confidence, watched), performance (within 300 s).
+
+Vulnerability and financial difficulty are outside the release scope: shown, never gated. The agent already runs
+five LLM judges on its own PAM, so we don't add another: we check the PAM independently against the answer key.

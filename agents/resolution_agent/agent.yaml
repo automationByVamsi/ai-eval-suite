@@ -28,14 +28,6 @@ metrics:
   pam_action_accuracy:
     threshold: 1.0
     answer: procedure_application_model
-  # The agent's own LLM judges vs our checks (needs the PAM and procedure_judge_trace; built by parser.py)
-  pam_guardrail_agreement:
-    threshold: 1.0
-    answer: pam_guardrails
-  # Evidence binding (case run): checked against the case file the agent had; no answer key (binding_check.py)
-  binding_reliability:
-    threshold: 1.0
-    answer: evidence_binding
   binding_confirmed:
     threshold: 1.0
     answer: evidence_binding
@@ -45,15 +37,11 @@ metrics:
   binding_rationale:
     threshold: 1.0
     answer: evidence_binding
-  binding_questions:
-    threshold: 1.0
-    answer: evidence_binding
 
 # REPS > 1: a case is consistent when its checks (PAM or binding) pass in every run. The report also shows, rule by
 # rule, what the PAM decided in each run, and for binding each fact's value and status per run (watched, not gated).
 consistency:
-  all_pass: [pam_decision_accuracy, pam_action_accuracy, binding_reliability, binding_confirmed, binding_missed_evidence,
-             binding_rationale, binding_questions]
+  all_pass: [pam_decision_accuracy, pam_action_accuracy, binding_confirmed, binding_missed_evidence, binding_rationale]
   report: [athena_pages, binding_facts]
 
 suites:
@@ -65,8 +53,8 @@ suites:
   # Evidence binding: make run AGENT=resolution_agent SUITE=binding REPS=5 JUDGES=1 (JUDGES=0: figures only)
   binding:
     testdata: testdata/binding
-    metrics: [binding_reliability, binding_confirmed, binding_missed_evidence, binding_rationale, binding_questions]
-    checks: none
+    metrics: [binding_confirmed, binding_missed_evidence, binding_rationale]
+    checks: [binding]
     traces: binding
   # Release report: PAM and evidence binding in ONE run and one report, on the 11 positive scenarios.
   #   make run AGENT=resolution_agent SUITE=release JUDGES=1            (live)
@@ -74,9 +62,8 @@ suites:
   release:
     testdata: testdata/binding
     only: {metadata.release: true}
-    metrics: [pam_decision_accuracy, pam_action_accuracy, pam_guardrail_agreement,
-              binding_reliability, binding_confirmed, binding_missed_evidence, binding_rationale, binding_questions]
-    checks: [basic, output, questionnaire, guardrails, performance]
+    metrics: [pam_decision_accuracy, pam_action_accuracy, binding_confirmed, binding_missed_evidence, binding_rationale]
+    checks: [basic, output, binding, questionnaire, guardrails, performance]
     traces: binding
   sanity:
     metrics: []

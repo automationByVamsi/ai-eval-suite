@@ -292,6 +292,9 @@ def _answer_column(case: CaseResult) -> str:
                   + json_block(parse_json(d.get("case_adjudication_model")), open_levels=2) + "</details>"
                   + '<details><summary class="card-label">Case file the agent had (accepted_case)</summary>'
                   + json_block(parse_json(d.get("case_file")), open_levels=2) + "</details>"
+                  + ('<details><summary class="card-label">Full agent trace (every event, every state change)'
+                     '</summary>' + json_block(trace, open_levels=1) + "</details>"
+                     if (trace := load_trace(case)) else "")
                   + '<details><summary class="card-label">Simplified view</summary>'
                   + _answer_html(case.answer or "") + _paths_html(d.get("pam_decision_paths")) + "</details>")
     elif case.answer:
@@ -696,3 +699,15 @@ def _paths_html(paths) -> str:
         return ""
     return ('<div class="card-label" style="margin-top:10px">Decision paths the PAM built in this run</div><ol>'
             + "".join(f"<li>{ui.esc(p)}</li>" for p in paths) + "</ol>")
+
+
+def load_trace(case: CaseResult):
+    """The case's full saved agent trace (outputs/traces/...), or None when it isn't on this machine."""
+    from src.core import paths
+    found = Path(case.trace) if case.trace else None
+    if not (found and found.is_file()):
+        found = next(iter(sorted((paths.OUTPUTS_DIR / "traces").rglob(f"{case.case_id}.json"))), None)
+    try:
+        return json.loads(found.read_text(encoding="utf-8")) if found else None
+    except (OSError, json.JSONDecodeError):
+        return None

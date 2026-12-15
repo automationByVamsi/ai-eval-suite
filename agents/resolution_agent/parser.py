@@ -17,6 +17,11 @@ def parse(trace, case):
         # one line per fact, for the Consistency tab ("slot: value (status)")
         out["binding_facts"] = [f"{b.get('slot_id')}: {b.get('value')} ({b.get('status')})"
                                 for b in view["bindings"] if isinstance(b, dict)]
+    if view:                                     # deterministic checks (checks.yaml, group binding)
+        from agents.resolution_agent.binding_check import questions, reliability
+        out["binding_citation_problems"] = [f"{r['slot']}: {r['reason']}" for r in reliability(
+            {"answer": view}, 1.0)[3].get("rows", []) if r.get("status") == "fail"]
+        out["confirmed_values_asked"] = [r["slot"] for r in questions({"answer": view}, 1.0)[3].get("rows", [])]
     if text := _answer(result, view):
         out["answer"] = text                     # what the colleague is shown, for the case's "Agent answer" card
     pam_now = _json(state(trace, "procedure_application_model"))

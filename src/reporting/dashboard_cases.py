@@ -72,8 +72,18 @@ def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
         html(f'<div class="card-label">Agent answer<span class="count">{"".join(meta)}</span></div>')
         if d.get("resolution_result"):               # Resolution Agent: the real response, and a plain-words view
             from src.reporting.json_view import json_viewer, parse_json
-            raw, cam, case_file, simple = st.tabs(["Agent response (JSON)", "Evidence binding (case adjudication model)",
-                                                   "Case file the agent had", "Simplified view"])
+            raw, cam, case_file, full, simple = st.tabs([
+                "Agent response (JSON)", "Evidence binding (case adjudication model)", "Case file the agent had",
+                "Full agent trace", "Simplified view"])
+            with full:
+                from src.reporting.html_report import load_trace
+                st.caption("The whole saved trace: every event and state change, for debugging.")
+                if st.toggle("Load the full trace", key=f"trace_{case.case_id}_{case.rep}_{id(case)}"):
+                    trace = load_trace(case)
+                    if trace is None:
+                        st.info("The saved trace is not on this machine.")
+                    else:
+                        json_viewer(trace, height=560, open_levels=1)
             with raw:
                 json_viewer(parse_json(d["resolution_result"]), height=460, open_levels=1)
             with cam:
