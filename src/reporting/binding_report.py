@@ -13,8 +13,8 @@ from src.core.results import ERROR, FAIL, PASS, SKIP, CaseResult
 from src.reporting import dashboard_parts as ui
 
 RELIABILITY, CONFIRMED = "binding_reliability", "binding_confirmed"
-USED_DATA, QUESTIONS = "binding_used_data", "binding_questions"
-BINDING_METRICS = (RELIABILITY, CONFIRMED, USED_DATA, QUESTIONS)
+MISSED, RATIONALE, QUESTIONS = "binding_missed_evidence", "binding_rationale", "binding_questions"
+BINDING_METRICS = (RELIABILITY, CONFIRMED, MISSED, RATIONALE, QUESTIONS)
 ACRONYMS = {"cpa": "CPA", "pwal": "PWAL", "bau": "BAU", "dni": "D&I"}
 STATUS_WORDS = {"confirmed": "Confirmed (not asked)", "inferred": "Inferred (asked if it decides)", "gap": "Gap (asked if it decides)",
                 "human_provided": "Colleague's answer"}
@@ -51,8 +51,8 @@ def binding_verdict(results: list) -> dict | None:
         status, headline, problems = ERROR, f"⚠️ NOT FULLY CHECKED: {errors[0]}", errors[:1]
     elif any(r.status == PASS for r in found.values()):
         status = PASS
-        headline = ("✅ PASS: every binding cites real items, every confirmed value is proven, the case file's figures "
-                    "are used and nothing confirmed is asked again.")
+        headline = ("✅ PASS: every binding cites real items, every confirmed value is proven, nothing the case file "
+                    "settles is asked, every rationale is faithful and nothing confirmed is asked again.")
     else:
         status = ERROR
         why = next((r.reason for r in found.values() if r.reason), "the checks could not run.")
@@ -72,8 +72,8 @@ def binding_case_html(results: list, view: Any = None) -> str:
     rel = {r["slot"]: r for r in (found.get(RELIABILITY).details.get("rows") or [])} if RELIABILITY in found else {}
     conf_result = found.get(CONFIRMED)
     conf = {r["slot"]: r for r in (conf_result.details.get("rows") or [])} if conf_result else {}
-    extra: dict = {}                                       # binding_used_data / binding_questions failures, by fact
-    for name in (USED_DATA, QUESTIONS):
+    extra: dict = {}                                       # missed evidence / rationale / questions rows, by fact
+    for name in (MISSED, RATIONALE, QUESTIONS):
         for row in (found[name].details.get("rows") or []) if name in found else []:
             extra.setdefault(row["slot"], []).append(row)
     bindings = (view or {}).get("bindings") if isinstance(view, dict) else None
@@ -83,8 +83,8 @@ def binding_case_html(results: list, view: Any = None) -> str:
     if bindings:
         out.append('<div class="pr-note">One row per fact the PAM needs. Only <b>confirmed</b> values skip the '
                    "colleague's question, so they must be proven and not asked again. Gaps and inferred values are "
-                   "asked when they can still change the outcome; a gap the case file's figures already answer is a "
-                   "fail.</div>")
+                   "asked when they can still change the outcome; a gap the case file already settles is a fail. Every "
+                   "rationale must say only what its cited items say.</div>")
         out.append(_facts_table(bindings, rel, conf, extra))
     details = conf_result.details if conf_result else {}
     if details.get("intake_notes"):
@@ -110,6 +110,9 @@ def _facts_table(bindings: list, rel: dict, conf: dict, extra: dict | None = Non
             fault = next((p.get("fault") for p in problems if p.get("fault")), "")
             if fault:
                 result += f" Fault: {fault}."
+        elif any(x.get("status") == ERROR for x in (extra or {}).get(slot) or []):
+            cls = "pr-na"
+            result = "Not judged: " + next(x["reason"] for x in extra[slot] if x.get("status") == ERROR)
         elif c and c.get("status") == ERROR:
             cls, result = "pr-na", f"Not judged: {c['reason']}"
         elif c and c.get("status") == SKIP:

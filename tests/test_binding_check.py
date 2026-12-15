@@ -309,26 +309,75 @@ def test_not_a_binding_case_gives_nothing():
     assert binding_case_html([]) == "" and binding_verdict([]) is None and binding_consistency_html([]) == ""
 
 
-# --- binding_used_data: figures in the case file are used, not put to the colleague ---------------------------
+# --- binding_missed_evidence: nothing the case file settles is put to the colleague ----------------------------
 
-def test_used_data_passes_when_the_figure_facts_are_confirmed():
-    status, score, reason, _ = run(bc.used_data)
-    assert status == PASS and score == 1.0 and "3 of 3" in reason
+NOT_STATED = {"basis": "not_stated", "value": "unknown", "item_id": "", "quote": ""}
 
 
 @pytest.mark.parametrize("slot", ["debit_card_used", "debit_card_decline_code", "sufficient_funds_at_time_of_decline"])
-def test_used_data_fails_a_figure_fact_left_as_a_gap(slot):
-    status, _, reason, details = run(bc.used_data, with_binding(slot, b(slot, "unknown", "gap")))
-    assert status == FAIL and details["rows"][0]["slot"] == slot and "colleague is asked" in reason
+def test_missed_evidence_fails_a_figure_fact_left_as_a_gap(slot):
+    status, _, reason, details = run(bc.missed_evidence, with_binding(slot, b(slot, "unknown", "gap")))
+    assert status == FAIL and slot in [r["slot"] for r in details["rows"] if r["status"] == FAIL]
+    assert "colleague is asked" in reason
 
 
-def test_used_data_skips_when_the_balance_is_missing():
-    case = copy.deepcopy(CASE)                             # E01-E03: balance history missing -> funds stays a gap
+def test_missed_evidence_waits_for_the_judge_on_other_facts():
+    status, _, reason, _ = run(bc.missed_evidence)                    # JUDGES=0: open non-figure facts are SKIP
+    assert status == SKIP and "JUDGES=1" in reason
+
+
+def test_missed_evidence_passes_when_the_judge_finds_nothing(monkeypatch):
+    judge_says(monkeypatch, NOT_STATED)
+    status, score, _, details = run(bc.missed_evidence)
+    assert status == PASS and score == 1.0 and {r["by"] for r in details["rows"]} == {"LLM judge"}
+
+
+def test_missed_evidence_fails_when_the_judge_finds_it_in_the_case_file(monkeypatch):
+    judge_says(monkeypatch, {"basis": "stated", "value": "true", "item_id": "Fact Find Agent: Support needs",
+                             "quote": "Method - Translation Required"})
+    status, _, reason, _ = run(bc.missed_evidence)
+    assert status == FAIL and "Support needs" in reason
+
+
+def test_missed_evidence_skips_amounts_the_colleague_sets(monkeypatch):
+    judge_says(monkeypatch, NOT_STATED)
+    bindings = GOOD + [b("pwal_amount", "unknown", "gap")]
+    assert "pwal_amount" not in [r["slot"] for r in run(bc.missed_evidence, bindings)[3]["rows"]]
+
+
+def test_missed_evidence_skips_the_figure_when_the_balance_is_missing(monkeypatch):
+    judge_says(monkeypatch, NOT_STATED)                    # E01-E03: no balance history -> funds stays a gap, fine
+    case = copy.deepcopy(CASE)
     case["derived"][0]["figures"].pop("Available balance")
     case["envelope"]["analysis"]["cards"][1]["evidence"]["tables"][0]["rows"][0].pop("balance_at_time_of_decline")
-    bindings = with_binding("sufficient_funds_at_time_of_decline", b("sufficient_funds_at_time_of_decline", "unknown", "gap"))
-    status, _, reason, _ = run(bc.used_data, bindings, case)
-    assert status == PASS and "2 of 2" in reason
+    bindings = with_binding("sufficient_funds_at_time_of_decline",
+                            b("sufficient_funds_at_time_of_decline", "unknown", "gap"))
+    assert run(bc.missed_evidence, bindings, case)[0] == PASS
+
+
+# --- binding_rationale: the rationale says only what its cited items say --------------------------------------
+
+def test_rationale_waits_for_the_judge():
+    assert run(bc.rationale)[0] == SKIP
+
+
+def test_rationale_passes_a_faithful_one(monkeypatch):
+    judge_says(monkeypatch, {"verdict": "faithful", "unsupported": "", "why": ""})
+    status, score, _, _ = run(bc.rationale)
+    assert status == PASS and score == 1.0
+
+
+def test_rationale_fails_an_invented_figure(monkeypatch):
+    bindings = with_binding("debit_card_decline_code", {**b("debit_card_decline_code", "58", "confirmed", "payment:1"),
+                                                        "rationale": "The record shows decline code 058 on 3 May."})
+    judge_says(monkeypatch, {"verdict": "unsupported", "unsupported": "on 3 May", "why": "No date in the items."})
+    status, _, reason, _ = run(bc.rationale, bindings)
+    assert status == FAIL and "on 3 May" in reason
+
+
+def test_rationale_rejects_a_quote_not_in_the_rationale(monkeypatch):
+    judge_says(monkeypatch, {"verdict": "unsupported", "unsupported": "made up words", "why": "x"})
+    assert run(bc.rationale)[0] == ERROR                   # never a pass when the judge can't back its verdict
 
 
 # --- binding_questions: nothing confirmed is asked again -----------------------------------------------------
@@ -358,11 +407,11 @@ def test_view_reads_the_question_keys():
     assert v["asked"] == ["service_complaint", "pwal_amount"]
 
 
-def test_report_shows_a_used_data_failure_in_the_facts_table():
+def test_report_shows_a_missed_evidence_failure_in_the_facts_table():
     bindings = with_binding("debit_card_decline_code", b("debit_card_decline_code", "unknown", "gap"))
     values = {"answer": view(bindings)}
     results = []
-    for name, fn in [("binding_reliability", bc.reliability), ("binding_used_data", bc.used_data)]:
+    for name, fn in [("binding_reliability", bc.reliability), ("binding_missed_evidence", bc.missed_evidence)]:
         status, score, reason, details = fn(values, 1.0)
         results.append(Result(name=name, kind="judge", status=status, reason=reason, score=score, details=details))
     html = binding_case_html(results, values["answer"])

@@ -126,7 +126,8 @@ LABELS = {"pam_rules": "Decision rules check",
           "pam_actions": "Actions check",
           "binding_reliability": "Evidence & status reliability",
           "binding_confirmed": "Confirmed value correctness",
-          "binding_used_data": "Case file figures used",
+          "binding_missed_evidence": "Missed evidence",
+          "binding_rationale": "Rationale faithfulness",
           "binding_questions": "Confirmed values not asked again"}
 
 

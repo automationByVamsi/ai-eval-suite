@@ -33,10 +33,17 @@ binding_confirmed:
   needs: [answer]
   deterministic: agents.resolution_agent.binding_check.confirmed
 
-binding_used_data:
-  description: "Evidence binding: a fact the case file settles with a figure (decline code, payment method, balance at the decline vs amount) is confirmed, not left as a gap and asked. Pass = no such fact put to the colleague."
+binding_missed_evidence:
+  description: "Evidence binding: a fact left as a gap or inferred (so put to the colleague) is not already settled by the case file. Python checks figures (decline code, card type, balance vs amount); a blind LLM judge reads every fact for the rest. Pass = nothing the bank already has is asked."
+  scored: "Code for figures + blind LLM judge (CorteX) for the rest"
   needs: [answer]
-  deterministic: agents.resolution_agent.binding_check.used_data
+  deterministic: agents.resolution_agent.binding_check.missed_evidence
+
+binding_rationale:
+  description: "Evidence binding: the rationale the colleague sees for each confirmed or inferred value says only what its cited items say (no invented figures, no overstatement). Pass = every rationale."
+  scored: "Blind LLM judge (CorteX); the unsupported words must be quoted from the rationale"
+  needs: [answer]
+  deterministic: agents.resolution_agent.binding_check.rationale
 
 binding_questions:
   description: "Evidence binding: no value confirmed from the case file is asked again in the questionnaire. Pass = none asked."

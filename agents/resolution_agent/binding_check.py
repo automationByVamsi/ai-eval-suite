@@ -10,14 +10,18 @@ binding_confirmed (Python + blind LLM judge): every CONFIRMED value is proven by
     a blind judge (it never sees the agent's value, status or rationale) reads the cited facts and says what they
     establish, with a quote that Python checks. Anything but "supported" fails; an unclear judge is an ERROR,
     never a pass. Without judges (JUDGES=0) those values are SKIP.
-binding_used_data (deterministic): a fact the case file proves with a figure (decline code, payment method, balance
-    at the decline vs amount) is confirmed, not left as a gap or inferred and so put to the colleague.
+binding_missed_evidence (Python + blind LLM judge): a gap or inferred fact that the case file's facts already settle
+    is a miss (the colleague is asked for something the bank has). Python decides figures (decline code, payment
+    method, balance at the decline vs amount); the blind judge reads every fact for the rest (e.g. a third-party
+    mandate in the support needs). Amounts the colleague sets (PWAL, D&I, redress) are skipped.
+binding_rationale (blind LLM judge): the rationale the colleague sees for a confirmed or inferred value says only
+    what its cited items say (no invented figures, no overstatement).
 binding_questions (deterministic): no confirmed value is asked again in the questionnaire. (The reverse is not a
     rule: a gap is asked only when it can still change the outcome.)
 Consistency across REPS is shown in the report (binding_report.py), not gated.
 
-A gap is safe for the customer (the colleague decides), so only binding_used_data looks at gaps, and only where
-the figures in the case file already answer them.
+A gap is safe for the customer (the colleague decides), so only binding_missed_evidence looks at gaps, and only to
+ask whether the case file already answers them.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from src.core.results import ERROR, FAIL, PASS, SKIP
 FACT, CLAIM, GAP = "fact", "claim", "gap"
 SUPPORTED, HEDGED, NOT_SUPPORTED, CONTRADICTED = "supported", "hedged", "not_supported", "contradicted"
 JUDGE_PROMPT = Path(__file__).with_name("binding_judge.md")
+RATIONALE_PROMPT = Path(__file__).with_name("binding_rationale_judge.md")
 CALIBRATION = Path(__file__).with_name("binding_calibration.yaml")
 JUDGE_ATTEMPTS = 3
 CARD_TEXT_LIMIT = 4000
@@ -318,35 +323,123 @@ def _debit_card(value: Any, facts: dict):
     return CONTRADICTED, f"The cited facts show payment method {shown}.", ""
 
 
-# --- binding_used_data -----------------------------------------------------------------------------
+# --- binding_missed_evidence -----------------------------------------------------------------------
 
-def used_data(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
-    """A fact whose figure is in the case file is confirmed, not left to the colleague (gap / inferred)."""
+SET_BY_COLLEAGUE = ("pwal_amount", "dni_compensation_amount", "redress_amount")
+
+
+def missed_evidence(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
+    """A gap or inferred fact that the case file's facts settle: code for figures, the blind judge for the rest."""
     view = values.get("answer")
     if not isinstance(view, dict) or not view.get("bindings"):
         return ERROR, None, "The trace has no evidence bindings.", {}
     facts = {sid: item for sid, item in view["items"].items() if item["kind"] == FACT}
-    rows = []
-    for b in view["bindings"]:
-        if not isinstance(b, dict) or b.get("status") not in ("gap", "inferred"):
-            continue
-        found = data_value(str(b.get("slot_id")), facts)
-        if found is None:
-            continue
+    predicates = view.get("predicates") or {}
+    rows = [_missed_row(b, facts, predicates) for b in view["bindings"] if isinstance(b, dict)
+            and b.get("status") in ("gap", "inferred") and b.get("slot_id") not in SET_BY_COLLEAGUE
+            and (predicates.get(b.get("slot_id")) or {}).get("value_type") != "money"]
+    return _tally(rows, threshold, "open facts are really open in the case file",
+                  "Nothing was left open, so nothing could be missed.")
+
+
+def _missed_row(b: dict, facts: dict, predicates: dict) -> dict:
+    slot = str(b.get("slot_id"))
+    row = {"slot": slot, "value": b.get("value"), "agent_status": b.get("status"), "status": PASS, "by": "Python",
+           "reason": "", "quote": ""}
+    found = data_value(slot, facts)
+    if found is not None:
         value, where = found
-        rows.append({"slot": b.get("slot_id"), "value": b.get("value"), "agent_status": b.get("status"),
-                     "status": FAIL, "data_value": value,
-                     "reason": f"The case file shows {words(b.get('slot_id'))} = {norm(value)} ({where}), but it is "
-                               f"left as {b.get('status')}, so the colleague is asked."})
-    checked = sum(1 for b in view["bindings"] if isinstance(b, dict)
-                  and data_value(str(b.get("slot_id")), facts) is not None)
-    if not checked:
-        return SKIP, None, "The case file has no figures that settle a fact on their own.", {"rows": rows}
-    score = (checked - len(rows)) / checked
-    reason = f"{checked - len(rows)} of {checked} facts the figures settle are confirmed, not asked."
-    if rows:
-        reason += " " + " ".join(f"{words(r['slot'])}: {r['reason']}" for r in rows)
-    return (PASS if score >= threshold else FAIL), score, reason, {"rows": rows}
+        return {**row, "status": FAIL, "reason": f"The case file shows {words(slot)} = {norm(value)} ({where}), "
+                                                 f"but it is left as {b.get('status')}, so the colleague is asked."}
+    if not facts:
+        return {**row, "reason": "No facts in the case file."}
+    if not judges_on():
+        return {**row, "status": SKIP, "by": "LLM judge", "reason": "Needs the LLM judge (JUDGES=0)."}
+    row["by"] = "LLM judge"
+    try:
+        answer = _ask_with_checks(judge_prompt(slot, predicates.get(slot) or {}, facts), facts)
+    except JudgeError as exc:
+        return {**row, "status": ERROR, "reason": str(exc)}
+    if answer["basis"] != "stated" or is_unknown(answer["value"]):
+        return {**row, "reason": "The case file doesn't settle it, so asking is right."}
+    return {**row, "status": FAIL, "quote": answer["quote"],
+            "reason": f"The case file states {words(slot)} = {answer['value']} ({_cite(answer['item_id'])}: "
+                      f"\"{_short(answer['quote'], 140)}\"), but it is left as {b.get('status')}, so the colleague "
+                      "is asked."}
+
+
+# --- binding_rationale ------------------------------------------------------------------------------
+
+def rationale(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
+    """The rationale of each confirmed or inferred value says only what its cited items say (blind LLM judge)."""
+    view = values.get("answer")
+    if not isinstance(view, dict) or not view.get("bindings"):
+        return ERROR, None, "The trace has no evidence bindings.", {}
+    items = view["items"]
+    rows = [_rationale_row(b, items) for b in view["bindings"] if isinstance(b, dict)
+            and b.get("status") in ("confirmed", "inferred") and str(b.get("rationale") or "").strip()]
+    return _tally(rows, threshold, "rationales say only what their cited items say",
+                  "No confirmed or inferred value has a rationale to check.")
+
+
+def _rationale_row(b: dict, items: dict) -> dict:
+    slot, text = str(b.get("slot_id")), str(b.get("rationale")).strip()
+    cited = {s: items[s] for s in (str(x) for x in b.get("support") or []) if s in items}
+    row = {"slot": slot, "value": b.get("value"), "agent_status": b.get("status"), "status": SKIP,
+           "by": "LLM judge", "reason": "", "rationale": text}
+    if not cited:
+        return {**row, "status": FAIL, "reason": "The rationale cites nothing in the case file."}
+    if not judges_on():
+        return {**row, "reason": "Needs the LLM judge (JUDGES=0)."}
+    evidence = "\n\n".join(f"[{sid}] ({item['source']})\n{item['text']}" for sid, item in cited.items())
+    prompt = RATIONALE_PROMPT.read_text(encoding="utf-8").replace("{rationale}", text).replace("{evidence}", evidence)
+    try:
+        answer = _ask_with_checks(prompt, cited, lambda reply, _: _valid_rationale(reply, text))
+    except JudgeError as exc:
+        return {**row, "status": ERROR, "reason": str(exc)}
+    if answer["verdict"] == "faithful":
+        return {**row, "status": PASS, "reason": "Says only what the cited items say."}
+    return {**row, "status": FAIL,
+            "reason": f"Not in the cited items: \"{_short(answer['unsupported'], 160)}\" ({answer['why']})."}
+
+
+def _valid_rationale(text: str, rationale_text: str) -> dict:
+    try:
+        data = json.loads(_strip_fence(text))
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError("it wasn't valid JSON.") from exc
+    if not isinstance(data, dict) or data.get("verdict") not in ("faithful", "unsupported"):
+        raise ValueError('"verdict" must be "faithful" or "unsupported".')
+    part = str(data.get("unsupported") or "").strip()
+    if data["verdict"] == "unsupported" and (not part or _squash(part) not in _squash(rationale_text)):
+        raise ValueError('"unsupported" must be copied word for word from the rationale.')
+    return {"verdict": data["verdict"], "unsupported": part, "why": str(data.get("why") or "").strip()}
+
+
+def _tally(rows: list[dict], threshold: float, what: str, empty: str) -> tuple[str, Optional[float], str, dict]:
+    """One result from per-fact rows: any FAIL fails; an unjudged row is an ERROR, never a pass."""
+    decided = [r for r in rows if r["status"] in (PASS, FAIL)]
+    wrong = [r for r in decided if r["status"] == FAIL]
+    errors = [r for r in rows if r["status"] == ERROR]
+    skipped = [r for r in rows if r["status"] == SKIP]
+    details = {"rows": rows}
+    if not rows:
+        return SKIP, None, empty, details
+    score = (len(decided) - len(wrong)) / len(decided) if decided else None
+    reason = f"{len(decided) - len(wrong)} of {len(decided)} {what}."
+    if wrong:
+        reason += " " + " ".join(f"{words(r['slot'])}: {r['reason']}" for r in wrong)
+    if errors:
+        reason += f" {len(errors)} could not be judged: " + "; ".join(f"{words(r['slot'])}: {r['reason']}" for r in errors)
+    if skipped:
+        reason += f" {len(skipped)} need the LLM judge (run with JUDGES=1): " + ", ".join(words(r["slot"]) for r in skipped) + "."
+    if wrong:
+        return FAIL, score, reason.strip(), details
+    if errors:
+        return ERROR, score, reason.strip(), details
+    if score is None:
+        return SKIP, None, reason.strip(), details
+    return (PASS if score >= threshold else FAIL), score, reason.strip(), details
 
 
 # --- binding_questions ------------------------------------------------------------------------------
@@ -415,7 +508,7 @@ def judge_prompt(slot: str, spec: dict, facts: dict) -> str:
             .replace("{allowed}", allowed).replace("{evidence}", evidence))
 
 
-def _ask_with_checks(prompt: str, facts: dict) -> dict:
+def _ask_with_checks(prompt: str, facts: dict, validate: Optional[Callable[[str, dict], dict]] = None) -> dict:
     """Ask, check the reply (JSON, item id, quote copied word for word) and retry with the reason. Only an accepted
     reply is cached (outputs/lookups/binding_judge/, by prompt), so re-runs and OFFLINE=1 reuse it."""
     file = paths.OUTPUTS_DIR / "lookups" / "binding_judge" / (hashlib.sha1(prompt.encode("utf-8")).hexdigest() + ".json")
@@ -425,7 +518,7 @@ def _ask_with_checks(prompt: str, facts: dict) -> dict:
     for _ in range(JUDGE_ATTEMPTS):
         text = _ask(prompt + feedback)
         try:
-            answer = _valid_answer(text, facts)
+            answer = (validate or _valid_answer)(text, facts)
         except ValueError as exc:
             feedback = f"\n\nYour last answer was rejected: {exc} Answer again with the JSON only."
             continue
