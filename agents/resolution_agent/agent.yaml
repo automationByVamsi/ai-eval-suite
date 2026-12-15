@@ -76,7 +76,7 @@ suites:
     only: {metadata.release: true}
     metrics: [pam_decision_accuracy, pam_action_accuracy, pam_guardrail_agreement,
               binding_reliability, binding_confirmed, binding_missed_evidence, binding_rationale, binding_questions]
-    checks: none
+    checks: [basic, output, questionnaire, guardrails, performance]
     traces: binding
   sanity:
     metrics: []

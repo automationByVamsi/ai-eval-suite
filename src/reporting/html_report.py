@@ -285,7 +285,12 @@ def _answer_column(case: CaseResult) -> str:
         conf = str(d["confidence"]).upper()
         meta.append(ui.chip(f"confidence: {conf}",
                             {"HIGH": "good-soft", "MEDIUM": "warn-soft", "LOW": "bad-soft"}.get(conf, "plain")))
-    if case.answer:
+    if d.get("resolution_result"):              # Resolution Agent: the real response, and a plain-words view of it
+        answer = ('<details open><summary class="card-label">Agent response (JSON)</summary>'
+                  + json_block(parse_json(d["resolution_result"]), open_levels=1) + "</details>"
+                  + '<details><summary class="card-label">Simplified view</summary>'
+                  + _answer_html(case.answer or "") + _paths_html(d.get("pam_decision_paths")) + "</details>")
+    elif case.answer:
         answer = _answer_html(case.answer)
     elif d.get("agent_error"):
         expected = (case.expected or {}).get("expected_error")
@@ -678,3 +683,12 @@ def _join_sections(pam: str, binding: str) -> str:
         return ('<div class="card-label">Decision rules (PAM)</div>' + pam
                 + '<div class="card-label" style="margin-top:14px">Evidence binding</div>' + binding)
     return pam or binding
+
+
+def _paths_html(paths) -> str:
+    """The PAM's decision paths in this run, one line each ("conditions -> outcome")."""
+    paths = [p for p in (paths or []) if p] if isinstance(paths, list) else []
+    if not paths:
+        return ""
+    return ('<div class="card-label" style="margin-top:10px">Decision paths the PAM built in this run</div><ol>'
+            + "".join(f"<li>{ui.esc(p)}</li>" for p in paths) + "</ol>")

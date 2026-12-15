@@ -7,3 +7,10 @@ fields:
   anchor_page: state.procedure_documents[?is_anchor].doc_id
   pam_path_count: length(state.procedure_application_model.decision_paths)
   pam_decision_paths: "state.procedure_application_model.decision_paths[*].join(' → ', [join(' AND ', conditions[*].statement), outcome])"
+  # Deterministic checks (checks.yaml) and the case view
+  latency_ms:          trace.latency_ms
+  question_count:      {path: "length(state.resolution_agent_result.questions)", default: 0}
+  question_labels:     "state.resolution_agent_result.questions[].label"
+  agent_route:         state.resolution_agent_result.route
+  agent_error:         state.resolution_agent_result.error
+  guardrail_confidence: state.procedure_judge_confidence.confidence

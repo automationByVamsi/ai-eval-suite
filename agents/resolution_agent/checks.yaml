@@ -1,0 +1,21 @@
+# Resolution Agent: deterministic checks on the fields in fields.yaml, in groups. Suites pick them in agent.yaml.
+# The PAM and evidence binding checks are code too, but they score per rule / per fact, so they are metrics.
+checks:
+  output:                     # the agent finished and produced what the colleague needs
+    pam_built:          {type: present, field: procedure_application_model}
+    evidence_bound:     {type: present, field: evidence_binding}
+    no_agent_error:     {type: not_matches, field: agent_error, patterns: [".+"]}
+    stops_at_a_known_step: {type: one_of, field: agent_route, values: [request_information, complete, drop_to_bau]}
+
+  questionnaire:              # what the colleague sees is usable
+    asks_something:     {type: range, field: question_count, min: 1, max: 30}       # the agent's own limit is 30
+    no_internal_ids_in_questions:  # no snake_case names, P1 / payment:1 style ids or @ in the labels
+      type: not_matches
+      field: question_labels
+      patterns: ['\b[a-z]+_[a-z_]+\b', '\bP\d+\b', '\b(payment|reason|claim|gap|recurrence):\d+\b', '@']
+
+  guardrails:                 # the agent's own judges' confidence (watched, never fails a case)
+    guardrail_confidence_not_low: {type: one_of, field: guardrail_confidence, values: [HIGH, MEDIUM], diagnostic: true}
+
+  performance:                # a case run within 5 minutes
+    within_300s: {type: range, field: latency_ms, min: 0, max: 300000, banner: true}

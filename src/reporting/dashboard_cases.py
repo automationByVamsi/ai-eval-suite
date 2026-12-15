@@ -70,7 +70,19 @@ def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
             meta.append(ui.chip(f"confidence: {conf}",
                                 {"HIGH": "good-soft", "MEDIUM": "warn-soft", "LOW": "bad-soft"}.get(conf, "plain")))
         html(f'<div class="card-label">Agent answer<span class="count">{"".join(meta)}</span></div>')
-        if case.answer:
+        if d.get("resolution_result"):               # Resolution Agent: the real response, and a plain-words view
+            from src.reporting.json_view import json_viewer, parse_json
+            raw, simple = st.tabs(["Agent response (JSON)", "Simplified view"])
+            with raw:
+                json_viewer(parse_json(d["resolution_result"]), height=460, open_levels=1)
+            with simple:
+                if case.answer:
+                    show_answer(case.answer)
+                paths = d.get("pam_decision_paths") or []
+                if paths:
+                    html('<div class="card-label" style="margin-top:10px">Decision paths the PAM built in this run</div>')
+                    st.markdown("\n".join(f"{i}. {p}" for i, p in enumerate(paths, 1)))
+        elif case.answer:
             show_answer(case.answer)
         elif d.get("agent_error"):
             expected = (case.expected or {}).get("expected_error")
