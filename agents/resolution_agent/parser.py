@@ -17,6 +17,8 @@ def parse(trace, case):
         # one line per fact, for the Consistency tab ("slot: value (status)")
         out["binding_facts"] = [f"{b.get('slot_id')}: {b.get('value')} ({b.get('status')})"
                                 for b in view["bindings"] if isinstance(b, dict)]
+    if text := _answer(result, view):
+        out["answer"] = text                     # what the colleague is shown, for the case's "Agent answer" card
     pam_now = _json(state(trace, "procedure_application_model"))
     judge = _json(state(trace, "procedure_judge_trace"))
     if isinstance(result, dict) and not isinstance(judge, dict):
@@ -29,3 +31,30 @@ def parse(trace, case):
             raise ConfigError(error)
         out["pam_trace_warning"] = error
     return out
+
+
+ROUTES = {"request_information": "Asks the colleague before deciding", "complete": "Decision made",
+          "drop_to_bau": "Drop to BAU", "rejected": "Rejected by the colleague"}
+
+
+def _answer(result, view) -> str:
+    """The agent's output in plain words: where it stopped, its decision, what it confirmed and what it asks."""
+    if not isinstance(result, dict):
+        return ""
+    lines = []
+    route = result.get("route")
+    if route:
+        lines.append(f"**Outcome of this run:** {ROUTES.get(route, str(route).replace('_', ' '))}")
+    decision = result.get("decision") if isinstance(result.get("decision"), dict) else {}
+    if decision.get("summary"):
+        lines.append(f"**Decision:** {decision['summary']}")
+    if view:
+        confirmed = [b for b in view["bindings"] if isinstance(b, dict) and b.get("status") == "confirmed"]
+        if confirmed:
+            lines.append("**Confirmed from the case data (not asked):**")
+            lines += [f"- {str(b.get('slot_id')).replace('_', ' ')}: {b.get('value')}" for b in confirmed]
+    questions = [q for q in result.get("questions") or [] if isinstance(q, dict) and q.get("label")]
+    if questions:
+        lines.append("**Asked to the colleague:**")
+        lines += [f"- {q['label']}" for q in questions]
+    return "\n".join(lines)

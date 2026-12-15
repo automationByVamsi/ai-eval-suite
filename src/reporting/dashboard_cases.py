@@ -51,7 +51,7 @@ def _case_header(case: CaseResult, reps: int) -> tuple[str, str]:
     return "  ·  ".join(bits) + ("  —  " + " · ".join(tail) if tail else ""), icon
 
 
-def show_answer_column(case: CaseResult, col) -> None:
+def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
     """Draw a case's left column: question, agent answer, expected answer and evidence pages."""
     d = case.details or {}
     with col.container(border=True):
@@ -82,7 +82,9 @@ def show_answer_column(case: CaseResult, col) -> None:
         notes = [*(d.get("caveats") or []), *(d.get("user_warnings") or [])]
         for note in notes if isinstance(notes, list) else []:
             st.caption(f":material/info: {note}")
-    with col.container(border=True):
+    with col.container(border=True) if reference else _no_container():
+        if not reference:
+            return
         html('<div class="card-label">Expected answer (reference)</div>')
         if case.expected_answer:
             st.markdown(case.expected_answer)
@@ -242,10 +244,19 @@ def show_case_list(r: Run, key: str, status_filter: list | None, search: str) ->
                 html(ui.problem_html(problem))
             if banners := ui.banners_html(case):
                 html(banners)
-            if any(result.name in CASE_VIEW_METRICS for result in case.results):
-                show_pam_case(case, key)
-                continue
+            ra_case = any(result.name in CASE_VIEW_METRICS for result in case.results)
             left, right = st.columns([1.15, 1], gap="medium")
-            show_answer_column(case, left)
+            show_answer_column(case, left, reference=not ra_case)
             show_results_column(case, right, r.checks)
+            if ra_case:                                  # Resolution Agent: the PAM and binding tables, full width
+                show_pam_case(case, key)
             show_debug_tabs(case)
+
+
+class _no_container:
+    """A stand-in for st.container() when a card is left out."""
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False

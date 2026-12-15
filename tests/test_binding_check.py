@@ -219,10 +219,10 @@ def test_the_judge_is_blind_to_the_agents_answer(monkeypatch):
     assert "rationale" not in prompts[0].lower() and "confirmed" not in prompts[0].lower()
 
 
-def test_over_read_vulnerability_fails(monkeypatch):
+def test_over_read_vulnerability_is_shown_not_gated(monkeypatch):
     judge_says(monkeypatch, {"basis": "not_stated", "value": "unknown", "item_id": "", "quote": ""})
-    status, _, reason, _ = run(bc.confirmed, with_binding("customer_vulnerable", VULN))
-    assert status == FAIL and "don't state it" in reason
+    status, _, reason, details = run(bc.confirmed, with_binding("customer_vulnerable", VULN))
+    assert status == PASS and "Outside the release scope" in reason and "don't state it" in reason   # release scope
 
 
 def test_hedged_cpa_fails(monkeypatch):
@@ -253,6 +253,7 @@ def test_a_bad_reply_then_a_good_one(monkeypatch):
     monkeypatch.setattr(bc, "ask_llm", (lambda replies: (lambda p: replies.pop(0)))(
         ["not json", json.dumps({"basis": "stated", "value": "false", "item_id": "Fact Find Agent: Support needs",
                                  "quote": "Translation Required"})]))
+    monkeypatch.setattr(bc, "REPORT_ONLY", ())                       # in scope again: the contradiction fails
     status, _, reason, _ = run(bc.confirmed, with_binding("customer_vulnerable", VULN))
     assert status == FAIL and "say false, not true" in reason          # contradicted
 

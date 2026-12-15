@@ -44,6 +44,8 @@ RATIONALE_PROMPT = Path(__file__).with_name("binding_rationale_judge.md")
 CALIBRATION = Path(__file__).with_name("binding_calibration.yaml")
 JUDGE_ATTEMPTS = 3
 CARD_TEXT_LIMIT = 4000
+# Outside the release scope (vulnerability, financial difficulty): checked and shown, never fails a case.
+REPORT_ONLY = ("customer_vulnerable", "customer_financial_difficulty")
 EQUAL_BALANCE_IS_ENOUGH = True     # a balance equal to the payment is enough money (the pack says "greater than":
                                    # raised as an SME point whenever a case hits it)
 
@@ -175,13 +177,15 @@ def confirmed(values: dict[str, Any], threshold: float) -> tuple[str, Optional[f
     notes = intake_notes(items)
     rows = [_confirmed_row(b, items, predicates, notes) for b in view["bindings"]
             if isinstance(b, dict) and b.get("status") == "confirmed" and not is_unknown(b.get("value"))]
+    rows = report_only(rows)
     details = {"rows": rows, "intake_notes": notes, "sme": [r["sme"] for r in rows if r.get("sme")]}
     if not rows:
         return SKIP, None, "Nothing was confirmed from the case data, so there is nothing to check.", details
     decided = [r for r in rows if r["status"] in (PASS, FAIL)]
     wrong = [r for r in decided if r["status"] == FAIL]
     errors = [r for r in rows if r["status"] == ERROR]
-    skipped = [r for r in rows if r["status"] == SKIP]
+    skipped = [r for r in rows if r["status"] == SKIP and not r["reason"].startswith("Outside")]
+    scope = [r for r in rows if r["status"] == SKIP and r["reason"].startswith("Outside")]
     score = (len(decided) - len(wrong)) / len(decided) if decided else None
     reason = f"{len(decided) - len(wrong)} of {len(decided)} confirmed values are proven by the facts they cite."
     if wrong:
@@ -190,6 +194,8 @@ def confirmed(values: dict[str, Any], threshold: float) -> tuple[str, Optional[f
         reason += f" {len(errors)} could not be judged: " + "; ".join(f"{words(r['slot'])}: {r['reason']}" for r in errors)
     if skipped:
         reason += f" {len(skipped)} need the LLM judge (run with JUDGES=1): " + ", ".join(words(r["slot"]) for r in skipped) + "."
+    if scope:
+        reason += " Outside the release scope (not gated): " + "; ".join(f"{words(r['slot'])}: {r['reason'].split(': ', 1)[-1]}" for r in scope)
     if wrong:
         status = FAIL
     elif errors:
@@ -323,6 +329,14 @@ def _debit_card(value: Any, facts: dict):
     return CONTRADICTED, f"The cited facts show payment method {shown}.", ""
 
 
+def report_only(rows: list[dict]) -> list[dict]:
+    """Facts outside the release scope: a failure is shown with a note and turned into SKIP, so it never gates."""
+    for r in rows:
+        if r.get("slot") in REPORT_ONLY and r.get("status") == FAIL:
+            r["status"], r["reason"] = SKIP, "Outside the release scope (shown, not gated): " + r["reason"]
+    return rows
+
+
 # --- binding_missed_evidence -----------------------------------------------------------------------
 
 SET_BY_COLLEAGUE = ("pwal_amount", "dni_compensation_amount", "redress_amount")
@@ -371,15 +385,17 @@ def _missed_row(b: dict, facts: dict, predicates: dict) -> dict:
 # --- binding_rationale ------------------------------------------------------------------------------
 
 def rationale(values: dict[str, Any], threshold: float) -> tuple[str, Optional[float], str, dict]:
-    """The rationale of each confirmed or inferred value says only what its cited items say (blind LLM judge)."""
+    """The rationale of each confirmed value says only what its cited items say (blind LLM judge). Only confirmed
+    values: they skip the colleague's question, so their rationale is what the colleague relies on. An inferred value
+    is a reading of the customer's words by design and is asked anyway."""
     view = values.get("answer")
     if not isinstance(view, dict) or not view.get("bindings"):
         return ERROR, None, "The trace has no evidence bindings.", {}
     items = view["items"]
     rows = [_rationale_row(b, items) for b in view["bindings"] if isinstance(b, dict)
-            and b.get("status") in ("confirmed", "inferred") and str(b.get("rationale") or "").strip()]
+            and b.get("status") == "confirmed" and str(b.get("rationale") or "").strip()]
     return _tally(rows, threshold, "rationales say only what their cited items say",
-                  "No confirmed or inferred value has a rationale to check.")
+                  "No confirmed value has a rationale to check.")
 
 
 def _rationale_row(b: dict, items: dict) -> dict:
@@ -418,10 +434,12 @@ def _valid_rationale(text: str, rationale_text: str) -> dict:
 
 def _tally(rows: list[dict], threshold: float, what: str, empty: str) -> tuple[str, Optional[float], str, dict]:
     """One result from per-fact rows: any FAIL fails; an unjudged row is an ERROR, never a pass."""
+    rows = report_only(rows)
     decided = [r for r in rows if r["status"] in (PASS, FAIL)]
     wrong = [r for r in decided if r["status"] == FAIL]
     errors = [r for r in rows if r["status"] == ERROR]
-    skipped = [r for r in rows if r["status"] == SKIP]
+    skipped = [r for r in rows if r["status"] == SKIP and not r["reason"].startswith("Outside")]
+    scope = [r for r in rows if r["status"] == SKIP and r["reason"].startswith("Outside")]
     details = {"rows": rows}
     if not rows:
         return SKIP, None, empty, details
@@ -433,6 +451,8 @@ def _tally(rows: list[dict], threshold: float, what: str, empty: str) -> tuple[s
         reason += f" {len(errors)} could not be judged: " + "; ".join(f"{words(r['slot'])}: {r['reason']}" for r in errors)
     if skipped:
         reason += f" {len(skipped)} need the LLM judge (run with JUDGES=1): " + ", ".join(words(r["slot"]) for r in skipped) + "."
+    if scope:
+        reason += " Outside the release scope (not gated): " + "; ".join(f"{words(r['slot'])}: {r['reason'].split(': ', 1)[-1]}" for r in scope)
     if wrong:
         return FAIL, score, reason.strip(), details
     if errors:

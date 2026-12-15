@@ -248,8 +248,8 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
     if pam := ra_case_html(case.results, case.details or {}):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
+        body += (f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>')
         body += _card(pam)
-        body += (f'<div class="cols"><div>{_input_card(case)}</div><div>{_results_column(case, run)}</div></div>')
     else:
         body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
     body += _debug_tabs(case, index)
@@ -300,7 +300,8 @@ def _answer_column(case: CaseResult) -> str:
 
     reference = (f'<div class="md">{_markdown(case.expected_answer)}</div>' if case.expected_answer else
                  '<div class="note">This case has no reference answer, so correctness is skipped.</div>')
-    out.append(_card(f'<div class="card-label">Expected answer (reference)</div>{reference}'))
+    if case.expected_answer or not (d.get("evidence_binding") or d.get("procedure_application_model")):
+        out.append(_card(f'<div class="card-label">Expected answer (reference)</div>{reference}'))
 
     pages, missed = ui.evidence_pages(case), ui.expected_pages_missed(case)
     if pages or missed:
