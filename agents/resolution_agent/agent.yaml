@@ -65,6 +65,17 @@ suites:
     metrics: [pam_decision_accuracy, pam_action_accuracy, binding_confirmed, binding_missed_evidence, binding_rationale]
     checks: [basic, output, binding, questionnaire, guardrails, performance]
     traces: binding
+  # Consistency: the same 5 cases run 5 times, live (OFFLINE=1 would replay one trace 5 times). No targets: an
+  # observation of what changes between runs. Traces are saved apart, so the release traces stay as they are.
+  #   make run AGENT=resolution_agent SUITE=release_consistency REPS=5 JUDGES=1
+  # Cases: POS_01 baseline, POS_06 service path missing once, POS_08 Upheld action missing, POS_10 balance
+  # missing (funds asked), POS_11 enough money (a different route).
+  release_consistency:
+    testdata: testdata/binding
+    only: {metadata.consistency_set: true}
+    metrics: [pam_decision_accuracy, pam_action_accuracy, binding_confirmed, binding_missed_evidence, binding_rationale]
+    checks: [basic, output, binding, questionnaire, guardrails, performance]
+    traces: release_consistency
   sanity:
     metrics: []
     checks: none

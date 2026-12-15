@@ -248,7 +248,8 @@ def _case(case: CaseResult, run: Run, index: int) -> str:
                f'<span class="tail">{" · ".join(tail)}</span>')
     body = "".join(ui.problem_html(p) for p in ui.problems(case)) + ui.banners_html(case)
     if pam := ra_case_html(case.results, case.details or {}):     # PAM case: the verdict and the key's rules first, raw JSON in tabs
-        body += (f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>')
+        body += (f'<div class="cols"><div>{_answer_column(case, trace=run.reps <= 1)}</div>'
+                 f'<div>{_results_column(case, run)}</div></div>')
         body += _card(pam)
     else:
         body += f'<div class="cols"><div>{_answer_column(case)}</div><div>{_results_column(case, run)}</div></div>'
@@ -268,7 +269,7 @@ def _input_card(case: CaseResult) -> str:
                  + '<div class="caption">The agent output (PAM and questions) is under Pipeline fields below.</div>')
 
 
-def _answer_column(case: CaseResult) -> str:
+def _answer_column(case: CaseResult, trace: bool = True) -> str:
     """Question, the agent's answer, the reference answer and the evidence pages."""
     d = case.details or {}
     extra = {k: v for k, v in case.input.items() if k != "question" and v not in (None, "")}
@@ -293,8 +294,8 @@ def _answer_column(case: CaseResult) -> str:
                   + '<details><summary class="card-label">Case file the agent had (accepted_case)</summary>'
                   + json_block(parse_json(d.get("case_file")), open_levels=2) + "</details>"
                   + ('<details><summary class="card-label">Full agent trace (every event, every state change)'
-                     '</summary>' + json_block(trace, open_levels=1) + "</details>"
-                     if (trace := load_trace(case)) else "")
+                     '</summary>' + json_block(full, open_levels=1) + "</details>"
+                     if trace and (full := load_trace(case)) else "")
                   + '<details><summary class="card-label">Simplified view</summary>'
                   + _answer_html(case.answer or "") + _paths_html(d.get("pam_decision_paths")) + "</details>")
     elif case.answer:
@@ -458,6 +459,13 @@ def _consistency(run: Run, consistency_rows: list[dict]) -> str:
                              + f'</div>{_answer_html(c.answer) if c.answer else "<em>No answer.</em>"}')
                        for c in reps)
         if pam := _join_sections(pam_consistency_html(reps), binding_consistency_html(reps)):     # Resolution Agent: what changed between runs, raw output folded away
+            from src.reporting.ra_consistency import ra_consistency_extras
+            pam += ra_consistency_extras(reps)
+            if any((c.details or {}).get("resolution_result") for c in reps):   # each run in full, like a test case
+                runs = "".join(
+                    f'<details class="pc-pam"><summary>Run {c.rep + 1} · {c.status.upper()}</summary>'
+                    f'<div class="cols"><div>{_answer_column(c, trace=False)}</div><div>{_results_column(c, run)}</div>'
+                    f'</div>{_card(ra_case_html(c.results, c.details or {}))}</details>' for c in reps)
             body += (pam + '<details class="pc-raw" style="margin-top:14px"><summary class="card-label">'
                      "Each run's full output</summary>" + runs + "</details>")
             out.append(_case_block(row, ok, why, body))

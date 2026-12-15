@@ -5,6 +5,7 @@
     "complaint_reference": "NC10012519"
   },
   "metadata": {
-    "release": true
+    "release": true,
+    "consistency_set": true
   }
 }

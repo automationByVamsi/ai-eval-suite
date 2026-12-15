@@ -51,7 +51,7 @@ def _case_header(case: CaseResult, reps: int) -> tuple[str, str]:
     return "  ·  ".join(bits) + ("  —  " + " · ".join(tail) if tail else ""), icon
 
 
-def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
+def show_answer_column(case: CaseResult, col, reference: bool = True, key: str = "") -> None:
     """Draw a case's left column: question, agent answer, expected answer and evidence pages."""
     d = case.details or {}
     with col.container(border=True):
@@ -78,7 +78,7 @@ def show_answer_column(case: CaseResult, col, reference: bool = True) -> None:
             with full:
                 from src.reporting.html_report import load_trace
                 st.caption("The whole saved trace: every event and state change, for debugging.")
-                if st.toggle("Load the full trace", key=f"trace_{case.case_id}_{case.rep}_{id(case)}"):
+                if st.toggle("Load the full trace", key=f"trace_{key}_{case.case_id}_{case.rep}_{id(case)}"):
                     trace = load_trace(case)
                     if trace is None:
                         st.info("The saved trace is not on this machine.")

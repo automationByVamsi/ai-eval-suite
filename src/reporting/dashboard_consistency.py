@@ -50,7 +50,9 @@ def show_case(row: dict, reps: list[CaseResult], spec: dict) -> None:
         html(f'<div class="question">{ui.esc(reps[0].question or "-")}</div>')
         show_stats_line(row, spec)
         from src.reporting.html_report import _join_sections
+        from src.reporting.ra_consistency import ra_consistency_extras
         if pam := _join_sections(pam_consistency_html(reps), binding_consistency_html(reps)):    # Resolution Agent: what changed between runs
+            pam += ra_consistency_extras(reps)
             html(f"<style>{PAM_CONSISTENCY_CSS}</style>{pam}")
             show_each_run(reps, "Each run's full output")
             return
@@ -111,6 +113,13 @@ def show_each_run(reps: list[CaseResult], title: str = "The answer in each run")
 def show_repetition(case: CaseResult) -> None:
     """Draw one run of a repeated case: answer, confidence, latency and judge scores."""
     d = case.details or {}
+    if d.get("resolution_result"):                  # Resolution Agent: the run in full, like the Test cases tab
+        from src.reporting.dashboard_cases import show_answer_column, show_pam_case, show_results_column
+        left, right = st.columns([1.15, 1], gap="medium")
+        show_answer_column(case, left, reference=False, key="consistency")
+        show_results_column(case, right, None)
+        show_pam_case(case, f"rep{case.rep}")
+        return
     meta = [ui.chip(case.status.upper(), {PASS: "good-soft", FAIL: "bad-soft", ERROR: "warn-soft"}[case.status])]
     if d.get("confidence"):
         conf = str(d["confidence"]).upper()
