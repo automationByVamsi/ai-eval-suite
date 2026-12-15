@@ -35,7 +35,9 @@ def run_judge(name: str, spec: dict[str, Any], fields: dict[str, Any]) -> Result
     result = Result(name=name, kind="judge", status=SKIP, threshold=threshold)
 
     if target := metric.get("deterministic"):
-        result.engine = "deterministic"
+        scored = str(metric.get("scored") or "").lower()       # code that calls an LLM judge itself says so
+        result.engine = ("llm judge" if scored.startswith("blind llm") else
+                         "code + llm judge" if "llm" in scored else "deterministic")
         try:
             module, _, function = target.rpartition(".")
             evaluate = getattr(importlib.import_module(module), function)
