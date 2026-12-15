@@ -46,7 +46,8 @@ Sent as JSON in the message text (`KnowledgeAgentInput` in the agent repository)
 | `business_area` | no | one of the 25 business areas, as the folder name: `Complaint_Managers`; left out = the whole knowledge base |
 
 The framework sends only these three (`agent.yaml` → `message:`); a field a test case doesn't have is
-left out. `response_type` is not sent (the agent defaults to `answer`).
+left out. `response_type` is sent only when a case sets it (the agent defaults to `answer`); the
+Resolution Agent sends `evidence` (see *Evidence requests* below).
 
 ### Pipeline
 
@@ -369,3 +370,27 @@ them there); the judge scores, checks and SME columns are always added.
   relevance, faithfulness, hallucination and response alignment.
 - **Page text comes from Athena at evaluation time.** If a page changed since the agent answered, the
   faithfulness and hallucination judges see the new text.
+
+## Evidence requests (Resolution Agent)
+
+The Resolution Agent calls the Knowledge Agent with `response_type: "evidence"` and gets **pages back,
+not a written answer**: one anchor page plus related pages, each with its text and link, the
+validation scores and a confidence level. Its query often joins two asks (the declined payment plus
+something else in the complaint, such as a third party or the service).
+
+Run: `make run AGENT=knowledge_agent SUITE=evidence` (cases in `testdata/evidence/`).
+
+| What | Type | Checks |
+|---|---|---|
+| `evidence_alignment` | Pegasus ResponseAlignment, evidence background | the response is in evidence shape, fits every ask, and lowers confidence when an ask is not covered |
+| `evidence_coverage` | rubric | each ask in the query has a page with real guidance |
+| `evidence_decision_support` | rubric | the pages give the conditions, outcomes and remedies needed to decide a complaint |
+| `evidence` checks | deterministic | evidence returned, exactly one anchor, text and link for every page, the expected anchor chosen, expected pages returned (diagnostic), not HIGH confidence when the case expects a gap |
+
+`response_alignment` is unchanged for normal answers: its background describes answer shapes
+(steps, definitions, yes/no), which do not apply to evidence, so evidence gets its own background.
+
+**Add a case:** copy `testdata/evidence/KA_EVD_001.json`, change `test_case_id` and `input.question`
+(take it from `stateDelta.knowledge_request.query` in a Resolution Agent trace), and keep
+`business_area` and `response_type`. Set `expected.expected_gap: true` only when one of the asks is
+not in the knowledge base.

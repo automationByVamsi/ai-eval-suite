@@ -12,7 +12,8 @@ fields:
       [final.answer.answer && join('', ['Answer: ', final.answer.answer]),
        final.answer.summary, final.answer.explanation,
        final.answer.steps[?description].join('', ['- ', description]),
-       final.answer.definitions[?meaning].join('', ['- ', phrase || term || '', ': ', meaning])][]
+       final.answer.definitions[?meaning].join('', ['- ', phrase || term || '', ': ', meaning]),
+       final.pages[].join('', ['## ', source.title, '\n\n', content || ''])][]
     join: "\n\n"
     required: true
   yes_no_verdict:    final.answer.answer                 # yes | no (yes_no answers only)
@@ -20,7 +21,7 @@ fields:
   cited_page_ids:    {path: [final.answer.page_ids, "final.answer.steps[].page_id",
                              "final.answer.definitions[].page_id"], unique: true}
   question_type:     final.question_type
-  confidence:        final.confidence
+  confidence:        final.confidence || final.validation.confidence   # evidence: inside validation
   caveats:           final.caveats
   user_warnings:     final.user_warnings
   disclosures:       {path: [final.caveats, final.user_warnings]}     # caveats, or else user warnings
@@ -31,6 +32,19 @@ fields:
   # The error text when the agent refuses, wherever it is; empty when the agent answered.
   agent_error:       {path: [trace.agent_error, final.error_type, final.error.error_type, final.error.type, final.error,
                              "trace.raw_events[?errorMessage].[errorCode, errorMessage][]"], join: " "}
+
+  # --- Evidence responses (response_type: evidence, as the Resolution Agent asks) ----------------
+  # Final output: {response_type: evidence, pages: [{source: {page_id, title, uri_ui}, is_anchor,
+  # content}], validation: {context_* scores, reasons, confidence}, user_warnings}. `answer` above
+  # holds every page's title and text, so the judges read the evidence itself.
+  response_type:          final.response_type
+  returned_page_ids:      "final.pages[].source.page_id"
+  returned_page_links:    "final.pages[].source.uri_ui"
+  returned_page_texts:    "final.pages[?content].content"            # pages with text only
+  returned_anchor_ids:    "final.pages[?is_anchor].source.page_id"
+  returned_anchor_titles: "final.pages[?is_anchor].source.title"
+  anchor_count:           {path: "length(final.pages[?is_anchor])", default: 0}
+  evidence_validation:    final.validation
 
   # --- 1. Input normalisation -----------------------------------------------------------------
   agent_query:       state.query

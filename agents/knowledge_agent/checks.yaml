@@ -42,6 +42,28 @@ checks:
       field: evidence_page_ids
       expected: source_page_id
 
+  evidence:                   # response_type evidence (Resolution Agent): the right pages, usable as evidence
+    returns_evidence:         {type: equals, field: response_type, value: evidence}
+    one_anchor:               {type: range, field: anchor_count, min: 1, max: 1}
+    text_for_every_page:      {type: same_count, fields: [returned_page_ids, returned_page_texts]}
+    link_for_every_page:      {type: same_count, fields: [returned_page_ids, returned_page_links]}
+    expected_anchor_chosen:   # the business area's procedure page is the anchor
+      type: any_in
+      compare:
+        - {field: returned_anchor_ids,    expected: expected_anchor_page_ids}
+        - {field: returned_anchor_titles, expected: expected_anchor_page_titles}
+    expected_pages_returned:  # every expected page is in the evidence
+      type: recall
+      threshold: 1.0
+      diagnostic: true
+      compare:
+        - {field: returned_page_ids, expected: expected_page_ids}
+    gap_not_high_confidence:  # the case says one ask is not in the knowledge base: confidence must not be HIGH
+      type: one_of
+      field: confidence
+      values: [MEDIUM, LOW]
+      when: {expected: expected_gap, is: true}
+
   expected_errors:            # cases where the agent must refuse with expected.expected_error
     returned_expected_error:
       type: contains

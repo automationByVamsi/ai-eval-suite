@@ -16,7 +16,8 @@ input_field: question        # testdata input.question is sent to the agent
 # Empty optional fields are left out; a case with only a question is sent as plain text.
 message:
   format: json
-  fields: {query: question, question_type: question_type, business_area: business_area}   # all but query optional
+  fields: {query: question, question_type: question_type, business_area: business_area,
+           response_type: response_type}   # all but query optional; response_type: answer (default) | evidence
 
 # Judges. Built-ins (metric_library.yaml) run on Pegasus if available, else DeepEval; rubrics run on GEval.
 metrics:
@@ -61,6 +62,26 @@ metrics:
       terms asked about; yes_no = a clear yes or no, then an explanation; why and general = a
       reasoned summary. Judge whether the answer uses the shape for its question_type and fully
       answers the query. Do not judge factual accuracy against outside knowledge.
+
+  # --- response_type: evidence (what the Resolution Agent asks for) ------------------------------
+  # The agent returns pages (anchor + related, full text and link) instead of a written answer.
+  # Same Pegasus ResponseAlignment, with a background that describes the evidence shape.
+  evidence_alignment:
+    type: response_alignment
+    threshold: 0.7
+    answer: agent_response
+    background: >-
+      The caller is another agent (the Resolution Agent) that needs the bank's procedure pages to decide
+      a customer complaint. It asks with response_type "evidence", so the response must be source pages,
+      not a written answer: one anchor page (the main procedure for the business area), related pages,
+      each with its full text and link, plus validation scores and a confidence level. The query can hold
+      more than one ask. Judge whether the response has this evidence shape, whether the pages fit every
+      ask in the query, and whether the confidence is lowered when an ask is not covered. Do not judge
+      factual accuracy against outside knowledge.
+  # Every ask in the query has a page with real guidance (RA queries often join two asks).
+  evidence_coverage:         {rubric: rubrics/evidence_coverage.md, threshold: 0.7}
+  # The pages give the conditions, outcomes and remedies needed to decide a complaint.
+  evidence_decision_support: {rubric: rubrics/evidence_decision_support.md, threshold: 0.7}
 
   # Stage 1, query rewrite: judge the rewritten query against the question.
   intent_preservation:    {rubric: rubrics/intent_preservation.md,    answer: rewritten_query}
@@ -128,6 +149,12 @@ suites:
     testdata: testdata/synthetic/complex
     metrics: [relevance, faithfulness, hallucination, response_alignment]   # + correctness once SMEs review
     checks: [basic, answer, retrieval, disclosure, performance]
+
+  evidence:                  # Resolution Agent requests (response_type: evidence): pages, not answers
+    testdata: testdata/evidence
+    metrics: [evidence_alignment, evidence_coverage, evidence_decision_support]
+    checks: [basic, evidence, disclosure, explainability, performance]
+    targets: {error_rate: 0.05, expected_anchor_chosen: 1.0}
 
   negative:                  # refuses what it should? (decline/ and errors/); >= 95% refused
     metrics: [hallucination] # judges any answer given instead of refusing
