@@ -426,7 +426,7 @@ def _tally(rows: list[dict], threshold: float, what: str, empty: str) -> tuple[s
     if not rows:
         return SKIP, None, empty, details
     score = (len(decided) - len(wrong)) / len(decided) if decided else None
-    reason = f"{len(decided) - len(wrong)} of {len(decided)} {what}."
+    reason = f"{len(decided) - len(wrong)} of {len(decided)} {what}." if decided else ""
     if wrong:
         reason += " " + " ".join(f"{words(r['slot'])}: {r['reason']}" for r in wrong)
     if errors:
