@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC_POS_07",
+  "description": "NC10012516: positive scenario (Not upheld journey), standalone Resolution Agent case run.",
+  "input": {
+    "complaint_reference": "NC10012516"
+  }
+}
